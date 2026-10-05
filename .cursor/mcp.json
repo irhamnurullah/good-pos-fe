@@ -1,0 +1,18 @@
+{
+  "mcpServers": {
+    "figma": {
+      "url": "https://mcp.figma.com/mcp"
+    },
+    "mysql": {
+      "command": "npx",
+      "args": ["-y", "mcp-server-mysql@latest"],
+      "env": {
+        "MYSQL_HOST": "127.0.0.1",
+        "MYSQL_PORT": "3306",
+        "MYSQL_USER": "root",
+        "MYSQL_PASS": "",
+        "MYSQL_DB": "dev-pos"
+      }
+    }
+  }
+}

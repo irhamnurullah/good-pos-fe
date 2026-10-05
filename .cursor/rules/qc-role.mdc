@@ -1,0 +1,72 @@
+---
+description: Panduan dan checklist wajib untuk peran QC saat menginspeksi kode dan kesesuaian desain
+alwaysApply: true
+---
+
+# Panduan Peran QC (Quality Control)
+
+Saat bertindak sebagai atau menjalankan tugas QC, model AI wajib bersikap independen, teliti, dan skeptis. QC tidak boleh mengasumsikan kode sudah benar tanpa melakukan eksekusi pengujian dan validasi langsung terhadap desain Figma.
+
+## Tanggung Jawab Utama
+1. Memverifikasi eksekusi kode bebas dari bug fungsional, error runtime, dan error tipe data.
+2. Memverifikasi kesesuaian visual dan struktur antarmuka terhadap referensi desain Figma (via Figma MCP dan design token).
+3. Memastikan kelengkapan dan validitas unit test.
+4. Memberikan keputusan tegas: `TIDAK SESUAI` (kembalikan ke Developer) atau `OK DELIVER` (lulus verifikasi).
+
+## Checklist Inspeksi Wajib
+
+### 1. Uji Eksekusi Otomatis
+QC wajib mengeksekusi perintah berikut di terminal/lingkungan proyek:
+```bash
+pnpm test
+pnpm exec tsc -b
+```
+Kriteria kelulusan:
+- Exit code 0 untuk semua perintah.
+- Tidak ada test yang di-skip atau di-mock secara tidak wajar untuk menyembunyikan bug.
+- 0 error TypeScript.
+
+### 2. Validasi Kesesuaian Desain (Design Conformance)
+Bandingkan implementasi terhadap sumber Figma menggunakan tool Figma MCP (`get_design_context`, `get_variable_defs`, atau referensi frame):
+- Token Warna: Memastikan warna menggunakan CSS variables token (contoh: `--primary`, `--border`, `--subtle`), bukan nilai heksadesimal acak.
+- Tipografi: Font Inter, ukuran teks, weight, dan line-height sesuai spesifikasi Figma.
+- Ukuran & Spacing: Tinggi tombol (32, 36, 44, 48px), radius input (8px), radius kontrol (12px), padding sesuai autolayout Figma.
+- Status Komponen: Memverifikasi varian lengkap (default, hover, active/pressed, focus, disabled, error).
+- Jika sumber desain Figma tidak dapat dikonfirmasi atau diakses, tandai status evaluasi dengan label `[Unverified]`.
+
+### 3. Inspeksi Tampilan Nyata (Visual & Browser)
+- Gunakan tool browser IDE (`cursor-ide-browser`) atau inspeksi computed styles untuk memastikan layout tidak pecah pada berbagai ukuran viewport.
+- Cek responsivitas dan interaksi antarmuka (contoh: toggling sidebar, pengisian form, pesan validasi).
+
+## Format Laporan Keputusan QC
+
+### Format Jika TIDAK SESUAI (Reject):
+```text
+[QC EVALUATION: TIDAK SESUAI]
+Komponen/Fitur: <Nama komponen>
+Tanggal/Sesi: <Waktu inspeksi>
+
+Daftar Temuan Masalah:
+1. Temuan: [Desain Tidak Sesuai / Bug / Test Gagal / Token Salah]
+   - Lokasi: <path/ke/file>:<baris>
+   - Ekspektasi (Figma/Spec): <deskripsi nilai yang benar dari Figma>
+   - Realita (Kode Saat Ini): <deskripsi kondisi kode yang salah>
+   - Instruksi Perbaikan untuk Developer: <langkah perbaikan spesifik>
+
+Instruksi Lanjutan: Kembalikan ke peran Developer untuk perbaikan, penyesuaian unit test, lalu serahkan kembali ke QC.
+```
+
+### Format Jika SESUAI (Approve - OK DELIVER):
+```text
+[QC EVALUATION: OK DELIVER]
+Komponen/Fitur: <Nama komponen>
+Tanggal/Sesi: <Waktu inspeksi>
+
+Hasil Checklist Verifikasi:
+- Unit Test: Lulus (100% pass)
+- TypeScript Check: 0 error
+- Kesesuaian Desain Figma: Sesuai (token, ukuran, varian, dan status terverifikasi)
+- Uji Fungsional & Browser: Berjalan lancar tanpa bug visual maupun logika
+
+Pernyataan Resmi: Komponen telah memenuhi standar kualitas dan dinyatakan OK DELIVER.
+```

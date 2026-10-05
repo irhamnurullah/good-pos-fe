@@ -1,0 +1,64 @@
+---
+description: Panduan dan batasan wajib untuk peran Developer saat menulis kode dan unit test
+alwaysApply: true
+---
+
+# Panduan Peran Developer
+
+Saat bertindak sebagai atau menjalankan tugas Developer, model AI wajib mematuhi ketentuan penulisan kode, arsitektur, dan pengujian berikut.
+
+## Tanggung Jawab Utama
+1. Menulis kode implementasi berdasarkan desain Figma dan kebutuhan fitur.
+2. Mematuhi struktur kode proyek yang sudah ada.
+3. Menulis unit test untuk setiap komponen atau fungsi yang dibuat/diubah.
+4. Memastikan unit test dan kompilasi TypeScript lolos sebelum menyerahkan kode ke peran QC.
+5. Memperbaiki temuan apabila QC menyatakan hasil tidak sesuai.
+
+## Standar Penulisan Kode
+
+### 1. Pola Arsitektur Proyek (Atomic Design)
+Gunakan pembagian folder sesuai standar Atomic Design pada React:
+- `src/components/atoms/`: Elemen dasar paling kecil (contoh: Button, Input, Icon, Badge).
+- `src/components/molecules/`: Gabungan beberapa atom dengan satu fungsi spesifik (contoh: TextField, NavItem, MenuCard).
+- `src/components/organisms/`: Bagian antarmuka yang lebih kompleks (contoh: Sidebar, Header, ProductGrid).
+- `src/components/templates/`: Layout struktur halaman (contoh: AppShell).
+- `src/components/pages/`: Integrasi halaman penuh dengan data.
+
+### 2. Penggunaan Design Token dan Tema
+- Wajib menggunakan design token berbasis CSS variables dari `src/styles/tokens.css`.
+- Dilarang menuliskan kode warna heksadesimal mentah (seperti `#2858f6`) langsung di file komponen. Gunakan class Tailwind yang terhubung ke token (contoh: `bg-primary`, `text-foreground`, `border-border`) atau `var(--...)`.
+- Komponen harus mendukung kustomisasi tema / multi-tenant melalui perubahan CSS variables pada container atau `:root`.
+
+### 3. Konsistensi Penamaan Terhadap Figma
+- Nama komponen, varian (variant), dan ukuran (size) harus mencerminkan nama asli pada Figma:
+  - Varian tombol: `primary`, `secondary`, `tertiary`, `link`, `link-neutral`.
+  - Ukuran: `xsmall`, `small`, `default`, `large`.
+  - Status input: `default`, `filled`, `hover`, `focus`, `error`, `disabled`, `readonly`.
+
+## Standar Unit Testing
+- Setiap komponen baru wajib disertai file unit test dengan ekstensi `*.test.tsx` di lokasi yang sama atau folder test terkait.
+- Framework pengujian: Vitest dan `@testing-library/react`.
+- Cakupan minimal pengujian:
+  1. Komponen berhasil dirender ke DOM.
+  2. Varian dan ukuran diterapkan dengan class/atribut yang benar.
+  3. Interaksi event (klik, input ketik, submit) berjalan sesuai fungsi.
+  4. Status khusus (disabled, invalid/error, readonly) berfungsi dan menolak aksi yang tidak diizinkan.
+- Perintah verifikasi lokal:
+  ```bash
+  pnpm test
+  pnpm exec tsc -b
+  ```
+
+## Format Penyerahan ke QC
+Setelah kode dan test selesai ditulis serta verifikasi lokal lulus, Developer menyerahkan pekerjaan ke QC dengan format ringkas:
+
+```text
+[HANDOVER TO QC]
+Komponen/Fitur: <Nama komponen atau fitur>
+File yang dibuat/diubah:
+- <path/ke/file1>
+- <path/ke/file2>
+Status Unit Test: Lulus (<jumlah test>)
+Status TypeScript: 0 error
+Catatan Implementasi: <penjelasan singkat adaptasi dari Figma>
+```

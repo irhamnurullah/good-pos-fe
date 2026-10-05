@@ -1,0 +1,53 @@
+---
+description: Alur kerja wajib antara peran Developer dan peran QC dalam pengembangan project
+alwaysApply: true
+---
+
+# Alur Kerja Wajib (Developer dan QC)
+
+Setiap implementasi kode baru, perbaikan bug, atau slicing UI pada repositori ini wajib mengikuti alur kerja dua peran (Developer dan QC) secara berurutan dan disiplin. Tidak ada kode yang boleh dianggap selesai atau dikirimkan (deliver) sebelum melewati seluruh tahapan alur kerja ini.
+
+## Diagram Alur
+
+developer -> generate code -> unit testing -> qc -> [evaluasi]
+  - Jika tidak sesuai: perbaiki oleh developer -> unit testing -> qc -> [evaluasi ulang]
+  - Jika sesuai: OK deliver
+
+## Aturan Transisi Tahapan
+
+### 1. Tahap Developer (Generate Code)
+- Peran aktif: Developer.
+- Tugas: Mengimplementasikan fitur atau komponen sesuai pola proyek dan desain sumber Figma.
+- Kriteria keluar: Kode selesai ditulis, tidak ada placeholder yang belum terselesaikan.
+
+### 2. Tahap Unit Testing (Developer)
+- Peran aktif: Developer.
+- Tugas: Menulis dan menjalankan unit test dengan Vitest dan Testing Library.
+- Perintah wajib: `pnpm test` dan `pnpm exec tsc -b`.
+- Kriteria keluar: Seluruh unit test lulus 100% dan tidak ada error TypeScript.
+
+### 3. Tahap QC (Inspeksi Kualitas dan Kesesuaian Desain)
+- Peran aktif: QC.
+- Tugas: Menguji hasil kode secara objektif, meliputi eksekusi kode tanpa bug dan verifikasi kesesuaian visual/token terhadap Figma.
+- Kriteria evaluasi:
+  - Eksekusi: build, lint, typecheck, dan unit test berjalan tanpa error.
+  - Kesesuaian: warna, tipografi, radius, padding, varian, dan status komponen cocok dengan data Figma.
+
+### 4. Cabang Keputusan QC
+
+#### Jika Hasil: TIDAK SESUAI
+1. QC menerbitkan laporan temuan terstruktur (Defect Report).
+2. Tiket/tugas dikembalikan ke peran Developer.
+3. Developer memperbaiki kode sesuai poin temuan QC.
+4. Developer menjalankan ulang `unit testing`.
+5. Kode diserahkan kembali ke tahap QC untuk verifikasi ulang.
+
+#### Jika Hasil: SESUAI (OK DELIVER)
+1. QC menerbitkan Delivery Report yang mencantumkan bukti verifikasi (hasil tes, screenshot/inspeksi token).
+2. Status resmi dinyatakan: `OK DELIVER`.
+3. Pekerjaan selesai dan siap dilaporkan ke user.
+
+## Larangan Keras
+- Dilarang melompati tahap QC langsung ke status deliver.
+- Dilarang menandai tugas selesai apabila unit test gagal atau ditiadakan.
+- Dilarang mengubah ekspektasi test hanya untuk meloloskan kode yang salah secara visual atau fungsional.

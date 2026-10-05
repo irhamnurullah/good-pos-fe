@@ -1,0 +1,66 @@
+/*
+  Token seminimal mungkin. Satu variabel untuk satu nilai yang dipakai komponen.
+  Nama Figma yang nilainya sama digabung. Ubah nilai di :root untuk ganti tema.
+  Line-height heading 72 belum ada di Figma; yang tertulis di plan hanya ukuran 60.
+*/
+
+:root {
+  --background: #ffffff;
+  --foreground: #33383e;
+  --subtle: #6c767f;
+  --muted: #a1a8af;
+  --primary: #2858f6;
+  --primary-foreground: #ffffff;
+  --primary-subtle: #f0f4fe;
+  --surface: #f4f5f6;
+  --surface-alt: #f6f7fb;
+  --border: #cdd1d5;
+  --border-subtle: #e3e5e8;
+  --danger: #f04343;
+  --positive: #31ad56;
+  --positive-foreground: #288f47;
+  --positive-subtle: #ebfaee;
+  --shadow: #2425260d;
+  --radius: 12px;
+  --radius-input: 8px;
+  --radius-pill: 9999px;
+  --font-sans: "Inter Variable", Inter, ui-sans-serif, system-ui, sans-serif;
+}
+
+/* Contoh saja, bukan token Figma. Untuk melihat CSS variable berganti. */
+[data-theme="contoh"] {
+  --primary: #0f766e;
+  --primary-subtle: #e7f6f3;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-subtle: var(--subtle);
+  --color-muted: var(--muted);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary-subtle: var(--primary-subtle);
+  --color-surface: var(--surface);
+  --color-surface-alt: var(--surface-alt);
+  --color-border: var(--border);
+  --color-border-subtle: var(--border-subtle);
+  --color-danger: var(--danger);
+  --color-positive: var(--positive);
+  --color-positive-foreground: var(--positive-foreground);
+  --color-positive-subtle: var(--positive-subtle);
+  --font-sans: var(--font-sans);
+  --radius-control: var(--radius);
+  --radius-input: var(--radius-input);
+  --radius-pill: var(--radius-pill);
+  --text-caption: 12px;
+  --text-caption--line-height: 18px;
+  --text-body: 14px;
+  --text-body--line-height: 18px;
+  --text-action: 16px;
+  --text-action--line-height: 20px;
+  --text-title: 18px;
+  --text-title--line-height: 24px;
+  --text-heading: 60px;
+  --text-heading--line-height: 72px;
+}
