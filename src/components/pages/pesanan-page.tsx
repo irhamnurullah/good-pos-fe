@@ -17,65 +17,7 @@ import {
 } from "@/lib/api"
 import { cn } from "@/lib/utils"
 
-export const INITIAL_ORDERS: OrderData[] = [
-  {
-    id: "ord-1",
-    orderNumber: "#ORD-1001",
-    date: "19 Ags 2026, 17:52",
-    diningOption: "Dine In",
-    customerName: "Budi Santoso",
-    tableNumber: "04",
-    status: "Diproses",
-    totalAmount: 68000,
-    paymentMethod: "Tunai",
-    items: [
-      { id: "i1", name: "Iced Matcha", price: 25000, quantity: 2, note: "Less ice, sedikit gula" },
-      { id: "i2", name: "Roti Bakar Cokelat", price: 18000, quantity: 1 },
-    ],
-  },
-  {
-    id: "ord-2",
-    orderNumber: "#ORD-1002",
-    date: "19 Ags 2026, 18:05",
-    diningOption: "Take Away",
-    customerName: "Siti Rahma",
-    status: "Diproses",
-    totalAmount: 49000,
-    paymentMethod: "QRIS",
-    items: [
-      { id: "i3", name: "Croissant Butter", price: 24000, quantity: 1 },
-      { id: "i4", name: "Iced Matcha", price: 25000, quantity: 1 },
-    ],
-  },
-  {
-    id: "ord-3",
-    orderNumber: "#ORD-1003",
-    date: "19 Ags 2026, 17:30",
-    diningOption: "Dine In",
-    customerName: "Rian Pratama",
-    tableNumber: "02",
-    status: "Selesai",
-    totalAmount: 95000,
-    paymentMethod: "Transfer/Bank",
-    items: [
-      { id: "i5", name: "Matcha Mille Crepes", price: 35000, quantity: 2 },
-      { id: "i6", name: "Iced Matcha", price: 25000, quantity: 1 },
-    ],
-  },
-  {
-    id: "ord-4",
-    orderNumber: "#ORD-1004",
-    date: "19 Ags 2026, 17:15",
-    diningOption: "Take Away",
-    customerName: "Dewi Lestari",
-    status: "Selesai",
-    totalAmount: 32000,
-    paymentMethod: "Tunai",
-    items: [
-      { id: "i7", name: "Cheesecake Slice", price: 32000, quantity: 1 },
-    ],
-  },
-]
+const EMPTY_ORDERS: OrderData[] = []
 
 export type PesananPageProps = {
   initialOrders?: OrderData[]
@@ -89,7 +31,7 @@ export type PesananPageProps = {
 }
 
 export function PesananPage({
-  initialOrders = INITIAL_ORDERS,
+  initialOrders = EMPTY_ORDERS,
   skipInitialFetch = false,
   onSelectMenu,
   onOrdersChange,
@@ -98,11 +40,9 @@ export function PesananPage({
   onLogout,
   className,
 }: PesananPageProps) {
-  const [orders, setOrders] = useState<OrderData[]>(() =>
-    initialOrders.length > 0 ? initialOrders : INITIAL_ORDERS,
-  )
+  const [orders, setOrders] = useState<OrderData[]>(initialOrders)
   const [selectedOrderId, setSelectedOrderId] = useState<string>(
-    () => (initialOrders.length > 0 ? initialOrders[0].id : INITIAL_ORDERS[0]?.id || ""),
+    () => initialOrders[0]?.id ?? "",
   )
   const [selectedOrderDetail, setSelectedOrderDetail] = useState<OrderData | null>(null)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
@@ -138,11 +78,12 @@ export function PesananPage({
           const mappedOrders = apiOrders.map(mapApiOrderToOrderData)
           setOrders(mappedOrders)
           onOrdersChange?.(mappedOrders)
-          if (mappedOrders.length > 0) {
-            setSelectedOrderId((prev) => {
-              const exists = mappedOrders.some((o) => o.id === prev)
-              return exists ? prev : mappedOrders[0].id
-            })
+          setSelectedOrderId((prev) => {
+            const exists = mappedOrders.some((o) => o.id === prev)
+            return exists ? prev : (mappedOrders[0]?.id ?? "")
+          })
+          if (mappedOrders.length === 0) {
+            setSelectedOrderDetail(null)
           }
         }
       })

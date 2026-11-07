@@ -130,6 +130,19 @@ describe("PesananPage", () => {
     })
   })
 
+  it("menampilkan state kosong tanpa data contoh saat GET /order mengembalikan daftar kosong", async () => {
+    vi.mocked(ordersApi.getOrdersApi).mockResolvedValue([])
+
+    render(<PesananPage />)
+
+    await waitFor(() => {
+      expect(ordersApi.getOrdersApi).toHaveBeenCalledTimes(1)
+      expect(screen.getByTestId("empty-orders-state")).toBeInTheDocument()
+    })
+    expect(screen.queryByText(/#ORD-/)).not.toBeInTheDocument()
+    expect(ordersApi.getOrderByIdApi).not.toHaveBeenCalled()
+  })
+
   it("dapat memilih pesanan lain dari daftar untuk menampilkan detailnya via GET /order/:id", async () => {
     render(<PesananPage />)
 
@@ -194,10 +207,10 @@ describe("PesananPage", () => {
     })
   })
 
-  it("dapat membuka modal data pelanggan dan memperbarui nama/meja", () => {
+  it("dapat membuka modal data pelanggan dan memperbarui nama/meja", async () => {
     render(<PesananPage />)
 
-    const editBtn = screen.getByRole("button", { name: "Ubah Data" })
+    const editBtn = await screen.findByRole("button", { name: "Ubah Data" })
     fireEvent.click(editBtn)
 
     expect(screen.getByText("Data Pelanggan")).toBeInTheDocument()
@@ -212,10 +225,10 @@ describe("PesananPage", () => {
     expect(screen.getAllByText("Budi Santoso Junior").length).toBeGreaterThan(0)
   })
 
-  it("dapat membuka preview cetak struk dari pesanan terpilih", () => {
+  it("dapat membuka preview cetak struk dari pesanan terpilih", async () => {
     render(<PesananPage />)
 
-    const printBtn = screen.getByRole("button", { name: "Cetak Struk" })
+    const printBtn = await screen.findByRole("button", { name: "Cetak Struk" })
     fireEvent.click(printBtn)
 
     expect(screen.getByText("Pembayaran Berhasil!")).toBeInTheDocument()
