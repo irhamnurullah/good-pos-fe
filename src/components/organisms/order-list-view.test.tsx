@@ -1,96 +1,73 @@
-import { render, screen, fireEvent } from "@testing-library/react"
+import { render, screen, fireEvent, within } from "@testing-library/react"
 import { describe, it, expect, vi } from "vitest"
 import { OrderListView } from "./order-list-view"
 import type { OrderData } from "@/components/molecules/order-card"
 
+const base = {
+  date: "19 Ags 2026, 17:52",
+  paymentMethod: "-",
+  totalAmount: 25000,
+  items: [{ id: "i1", name: "Cappuccino", price: 25000, quantity: 1 }],
+}
+
+const orders: OrderData[] = [
+  { ...base, id: "a", orderNumber: "INV-001", customerName: "Budi", diningOption: "Dine In", tableNumber: "04", status: "Menunggu" },
+  { ...base, id: "b", orderNumber: "INV-002", customerName: "Siti", diningOption: "Take Away", status: "Diproses" },
+  { ...base, id: "c", orderNumber: "INV-003", customerName: "Rian", diningOption: "Delivery", status: "Selesai" },
+  { ...base, id: "d", orderNumber: "INV-004", customerName: "Nadia", diningOption: "Delivery", status: "Dibatalkan" },
+]
+
 describe("OrderListView", () => {
-  const dummyOrders: OrderData[] = [
-    {
-      id: "ord-1",
-      orderNumber: "#ORD-1001",
-      date: "19 Ags 2026, 17:52",
-      diningOption: "Dine In",
-      customerName: "Budi Santoso",
-      tableNumber: "04",
-      status: "Diproses",
-      totalAmount: 68000,
-      paymentMethod: "Tunai",
-      items: [{ id: "1", name: "Iced Matcha", price: 25000, quantity: 2 }],
-    },
-    {
-      id: "ord-2",
-      orderNumber: "#ORD-1002",
-      date: "19 Ags 2026, 18:00",
-      diningOption: "Take Away",
-      customerName: "Siti Rahma",
-      status: "Selesai",
-      totalAmount: 35000,
-      paymentMethod: "QRIS",
-      items: [{ id: "2", name: "Roti Bakar", price: 35000, quantity: 1 }],
-    },
-  ]
-
-  it("merender daftar pesanan dan input pencarian", () => {
-    render(
-      <OrderListView
-        orders={dummyOrders}
-        onSelectOrder={vi.fn()}
-      />,
-    )
-
-    expect(screen.getByPlaceholderText("Cari pesanan, pelanggan, atau meja")).toBeInTheDocument()
-    expect(screen.getByText("#ORD-1001")).toBeInTheDocument()
-    expect(screen.getByText("#ORD-1002")).toBeInTheDocument()
+  it("merender pencarian sesuai Figma dan seluruh kartu", () => {
+    render(<OrderListView orders={orders} onSelectOrder={vi.fn()} />)
+    expect(screen.getByPlaceholderText("Cari nomor transaksi atau nama pelanggan")).toBeInTheDocument()
+    expect(screen.getAllByTestId("order-card")).toHaveLength(4)
   })
 
-  it("memfilter pesanan berdasarkan tab status", () => {
-    render(
-      <OrderListView
-        orders={dummyOrders}
-        onSelectOrder={vi.fn()}
-      />,
-    )
+  it("memfilter berdasarkan status termasuk Ditahan dan Dibatalkan", () => {
+    render(<OrderListView orders={orders} onSelectOrder={vi.fn()} />)
+    const group = screen.getByRole("group", { name: "Filter status" })
 
-    const completedTab = screen.getByRole("button", { name: "Selesai" })
-    fireEvent.click(completedTab)
+    fireEvent.click(within(group).getByRole("button", { name: "Ditahan" }))
+    expect(screen.getAllByTestId("order-card")).toHaveLength(1)
+    expect(screen.getByText("INV-001")).toBeInTheDocument()
 
-    expect(screen.queryByText("#ORD-1001")).not.toBeInTheDocument()
-    expect(screen.getByText("#ORD-1002")).toBeInTheDocument()
+    fireEvent.click(within(group).getByRole("button", { name: "Dibatalkan" }))
+    expect(screen.getAllByTestId("order-card")).toHaveLength(1)
+    expect(screen.getByText("INV-004")).toBeInTheDocument()
   })
 
-  it("memfilter pesanan berdasarkan pencarian teks", () => {
-    render(
-      <OrderListView
-        orders={dummyOrders}
-        onSelectOrder={vi.fn()}
-      />,
-    )
+  it("memfilter berdasarkan nomor transaksi atau nama pelanggan", () => {
+    render(<OrderListView orders={orders} onSelectOrder={vi.fn()} />)
+    const input = screen.getByRole("searchbox", { name: "Cari pesanan" })
 
-    const input = screen.getByPlaceholderText("Cari pesanan, pelanggan, atau meja")
-    fireEvent.change(input, { target: { value: "Budi" } })
+    fireEvent.change(input, { target: { value: "siti" } })
+    expect(screen.getAllByTestId("order-card")).toHaveLength(1)
 
-    expect(screen.getByText("#ORD-1001")).toBeInTheDocument()
-    expect(screen.queryByText("#ORD-1002")).not.toBeInTheDocument()
+    fireEvent.change(input, { target: { value: "inv-003" } })
+    expect(screen.getByText("INV-003")).toBeInTheDocument()
+    expect(screen.getAllByTestId("order-card")).toHaveLength(1)
   })
 
-  it("menampilkan empty state jika pencarian nihil dan dapat di-reset", () => {
-    render(
-      <OrderListView
-        orders={dummyOrders}
-        onSelectOrder={vi.fn()}
-      />,
-    )
+  it("menandai kartu aktif via nomor invoice & meneruskan klik", () => {
+    const onSelect = vi.fn()
+    render(<OrderListView orders={orders} selectedOrderNumber="INV-002" onSelectOrder={onSelect} />)
+    const cards = screen.getAllByTestId("order-card")
+    expect(cards[1]).toHaveAttribute("aria-pressed", "true")
+    fireEvent.click(cards[2])
+    expect(onSelect).toHaveBeenCalledWith(orders[2])
+  })
 
-    const input = screen.getByPlaceholderText("Cari pesanan, pelanggan, atau meja")
-    fireEvent.change(input, { target: { value: "TidakAda" } })
-
+  it("menampilkan empty state dan dapat reset filter", () => {
+    render(<OrderListView orders={orders} onSelectOrder={vi.fn()} />)
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "zzz" } })
     expect(screen.getByTestId("empty-orders-state")).toBeInTheDocument()
-    expect(screen.getByText("Pesanan tidak ditemukan")).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Reset Filter" }))
+    expect(screen.getAllByTestId("order-card")).toHaveLength(4)
+  })
 
-    const resetBtn = screen.getByRole("button", { name: "Reset Filter" })
-    fireEvent.click(resetBtn)
-
-    expect(screen.queryByTestId("empty-orders-state")).not.toBeInTheDocument()
-    expect(screen.getByText("#ORD-1001")).toBeInTheDocument()
+  it("menampilkan state memuat saat belum ada data", () => {
+    render(<OrderListView orders={[]} isLoading onSelectOrder={vi.fn()} />)
+    expect(screen.getByText("Memuat pesanan...")).toBeInTheDocument()
   })
 })

@@ -3,92 +3,51 @@ import { describe, expect, it, vi } from "vitest"
 import type { ProductItem } from "./product-table-row"
 import { ProductTableRow } from "./product-table-row"
 
-const dummyProduct: ProductItem = {
+const product: ProductItem = {
   id: "p1",
-  name: "Iced Matcha",
-  sku: "MTC-001",
+  name: "Kopi Susu Gula Aren",
+  sku: "KPI-001",
   category: "Minuman",
-  price: 25000,
-  stock: 24,
+  price: 22000,
+  stock: 64,
   status: "active",
+  variants: [
+    { id: "v1", name: "Panas", priceDelta: 0, isActive: true },
+    { id: "v2", name: "Es", priceDelta: 2000, isActive: true },
+  ],
 }
 
 describe("ProductTableRow", () => {
-  it("merender informasi produk dengan benar", () => {
-    render(
-      <table>
-        <tbody>
-          <ProductTableRow product={dummyProduct} />
-        </tbody>
-      </table>,
-    )
-
-    expect(screen.getByText("Iced Matcha")).toBeInTheDocument()
-    expect(screen.getByText("MTC-001")).toBeInTheDocument()
+  it("merender kolom sesuai Figma: nama, SKU, kategori, harga, variant, stok", () => {
+    render(<ProductTableRow product={product} />)
+    expect(screen.getByText("Kopi Susu Gula Aren")).toBeInTheDocument()
+    expect(screen.getByText("KPI-001")).toBeInTheDocument()
     expect(screen.getByText("Minuman")).toBeInTheDocument()
-    expect(screen.getByText("Rp 25.000")).toBeInTheDocument()
-    expect(screen.getByText("24 porsi")).toBeInTheDocument()
-    expect(screen.getByText("Tersedia")).toBeInTheDocument()
-    expect(screen.getByText("Aktif")).toBeInTheDocument()
+    expect(screen.getByText("Rp22.000")).toBeInTheDocument()
+    expect(screen.getByText("2 Variant")).toBeInTheDocument()
+    expect(screen.getByText("64")).toBeInTheDocument()
+    expect(screen.getByText("KO")).toBeInTheDocument()
   })
 
-  it("menampilkan status stok menipis jika stok <= 5", () => {
-    const lowStockProduct: ProductItem = {
-      ...dummyProduct,
-      stock: 3,
-    }
-
-    render(
-      <table>
-        <tbody>
-          <ProductTableRow product={lowStockProduct} />
-        </tbody>
-      </table>,
-    )
-
-    expect(screen.getByText("3 porsi")).toBeInTheDocument()
-    expect(screen.getByText("Stok Menipis")).toBeInTheDocument()
+  it("menampilkan '-' bila tanpa varian dan label Nonaktif", () => {
+    render(<ProductTableRow product={{ ...product, variants: [], status: "inactive" }} />)
+    expect(screen.getByText("-")).toBeInTheDocument()
+    expect(screen.getByText("Nonaktif")).toBeInTheDocument()
   })
 
-  it("memicu onEdit saat tombol Ubah diklik", () => {
-    const handleEdit = vi.fn()
-    render(
-      <table>
-        <tbody>
-          <ProductTableRow product={dummyProduct} onEdit={handleEdit} />
-        </tbody>
-      </table>,
-    )
-
-    fireEvent.click(screen.getByRole("button", { name: "Ubah" }))
-    expect(handleEdit).toHaveBeenCalledWith(dummyProduct)
+  it("memanggil onEdit dan onDelete", () => {
+    const onEdit = vi.fn()
+    const onDelete = vi.fn()
+    render(<ProductTableRow product={product} onEdit={onEdit} onDelete={onDelete} />)
+    fireEvent.click(screen.getByRole("button", { name: "Ubah Kopi Susu Gula Aren" }))
+    fireEvent.click(screen.getByRole("button", { name: "Hapus Kopi Susu Gula Aren" }))
+    expect(onEdit).toHaveBeenCalledWith(product)
+    expect(onDelete).toHaveBeenCalledWith(product)
   })
 
-  it("memicu onDelete saat tombol Hapus diklik", () => {
-    const handleDelete = vi.fn()
-    render(
-      <table>
-        <tbody>
-          <ProductTableRow product={dummyProduct} onDelete={handleDelete} />
-        </tbody>
-      </table>,
-    )
-
-    fireEvent.click(screen.getByRole("button", { name: "Hapus" }))
-    expect(handleDelete).toHaveBeenCalledWith(dummyProduct)
-  })
-
-  it("memicu onToggleStatus saat badge status diklik", () => {
-    const handleToggle = vi.fn()
-    render(
-      <table>
-        <tbody>
-          <ProductTableRow product={dummyProduct} onToggleStatus={handleToggle} />
-        </tbody>
-      </table>,
-    )
-
-    fireEvent.click(screen.getByRole("button", { name: "Aktif" }))
-    expect(handleToggle).toHaveBeenCalledWith(dummyProduct)
+  it("menyembunyikan tindakan bila tidak berhak mengelola", () => {
+    render(<ProductTableRow product={product} canManage={false} />)
+    expect(screen.queryByRole("button", { name: /Ubah/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /Hapus/ })).not.toBeInTheDocument()
   })
 })

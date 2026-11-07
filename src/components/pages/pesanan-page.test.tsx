@@ -1,7 +1,33 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { describe, expect, it, vi, beforeEach } from "vitest"
 import { PesananPage } from "./pesanan-page"
 import * as ordersApi from "@/lib/api/orders"
+
+// Modal pembayaran milik modul Kasir di-stub agar test fokus pada alur halaman Pesanan
+vi.mock("@/components/molecules/payment-modal", () => ({
+  PaymentModal: ({ onSuccess, onClose }: { onSuccess: (r: unknown) => void; onClose: () => void }) => (
+    <div role="dialog" aria-label="Pembayaran">
+      <button
+        type="button"
+        onClick={() =>
+          onSuccess({ paymentMethod: "Tunai", amountPaid: 50000, change: 15000, items: [] })
+        }
+      >
+        Konfirmasi Bayar
+      </button>
+      <button type="button" onClick={onClose}>
+        Tutup Bayar
+      </button>
+    </div>
+  ),
+}))
+
+const product = (id: string, name: string, price: number) => ({
+  id,
+  name,
+  category: "Minuman",
+  master_price: [{ price }],
+})
 
 const mockApiOrders = [
   {
@@ -12,262 +38,193 @@ const mockApiOrders = [
     status: "paid",
     method_payment: "cash",
     payment_amount: 68000,
-    invoice: "#ORD-1001",
+    amount_paid: 70000,
+    change_amount: 2000,
+    invoice: "INV-20260819-0001",
     created_at: "2026-08-19T17:52:00.000Z",
     updated_at: "2026-08-19T17:52:00.000Z",
     transaction_order: [
-      {
-        id: "t1",
-        product_id: "p1",
-        qty: 2,
-        total_price: 50000,
-        notes: "Less ice, sedikit gula",
-        master_product: {
-          id: "p1",
-          name: "Iced Matcha",
-          category: "Minuman",
-          master_price: [{ price: 25000 }],
-        },
-      },
-      {
-        id: "t2",
-        product_id: "p2",
-        qty: 1,
-        total_price: 18000,
-        master_product: {
-          id: "p2",
-          name: "Roti Bakar Cokelat",
-          category: "Makanan",
-          master_price: [{ price: 18000 }],
-        },
-      },
+      { id: "t1", product_id: "p1", qty: 2, unit_price: 25000, total_price: 50000, notes: "Less ice", master_product: product("p1", "Iced Matcha", 25000) },
+      { id: "t2", product_id: "p2", qty: 1, unit_price: 18000, total_price: 18000, master_product: product("p2", "Roti Bakar Cokelat", 18000) },
     ],
   },
   {
     id: "ord-2",
     customer_name: "Siti Rahma",
     type_order: "takeaway",
-    status: "paid",
+    status: "completed",
     method_payment: "qris",
-    payment_amount: 49000,
-    invoice: "#ORD-1002",
+    payment_amount: 24000,
+    invoice: "INV-20260819-0002",
     created_at: "2026-08-19T18:05:00.000Z",
     updated_at: "2026-08-19T18:05:00.000Z",
     transaction_order: [
-      {
-        id: "t3",
-        product_id: "p3",
-        qty: 1,
-        total_price: 24000,
-        master_product: {
-          id: "p3",
-          name: "Croissant Butter",
-          category: "Makanan",
-          master_price: [{ price: 24000 }],
-        },
-      },
+      { id: "t3", product_id: "p3", qty: 1, unit_price: 24000, total_price: 24000, master_product: product("p3", "Croissant Butter", 24000) },
     ],
   },
   {
     id: "ord-draft-1",
     customer_name: "Rian Pratama",
-    type_order: "dine-in",
-    table_number: "02",
+    type_order: "takeaway",
     status: "pending",
     method_payment: null,
     payment_amount: 35000,
-    invoice: "#ORD-1003",
+    invoice: "INV-20260819-0003",
     created_at: "2026-08-19T17:30:00.000Z",
     updated_at: "2026-08-19T17:30:00.000Z",
     transaction_order: [
-      {
-        id: "t4",
-        product_id: "p4",
-        qty: 1,
-        total_price: 35000,
-        master_product: {
-          id: "p4",
-          name: "Matcha Mille Crepes",
-          category: "Dessert",
-          master_price: [{ price: 35000 }],
-        },
-      },
+      { id: "t4", product_id: "p4", qty: 1, unit_price: 35000, total_price: 35000, master_product: product("p4", "Matcha Mille Crepes", 35000) },
     ],
   },
 ]
 
+const asApi = (o: unknown) => o as ordersApi.ApiOrder
+
+async function selectDraft() {
+  render(<PesananPage />)
+  const card = await screen.findByText("INV-20260819-0003")
+  fireEvent.click(card)
+  return screen.findByRole("button", { name: "Bayar" })
+}
+
 describe("PesananPage", () => {
   beforeEach(() => {
     vi.restoreAllMocks()
-    vi.spyOn(ordersApi, "getOrdersApi").mockResolvedValue(
-      mockApiOrders as unknown as ordersApi.ApiOrder[],
+    vi.spyOn(ordersApi, "getOrdersApi").mockResolvedValue(mockApiOrders.map(asApi))
+    vi.spyOn(ordersApi, "getOrderByIdApi").mockImplementation(async (id: string) =>
+      asApi(mockApiOrders.find((o) => o.id === id) ?? mockApiOrders[0]),
     )
-    vi.spyOn(ordersApi, "getOrderByIdApi").mockImplementation(async (id: string) => {
-      const found = mockApiOrders.find((o) => o.id === id) || mockApiOrders[0]
-      return found as unknown as ordersApi.ApiOrder
-    })
-    vi.spyOn(ordersApi, "updateOrderStatusApi").mockImplementation(async (id: string, status: string) => ({
-      id,
-      status,
-    } as unknown as ordersApi.ApiOrder))
-    vi.spyOn(ordersApi, "updateOrderPaymentApi").mockImplementation(async (id: string, payment: ordersApi.UpdateOrderPaymentInput) => ({
-      id,
-      ...payment,
-    } as unknown as ordersApi.ApiOrder))
+    vi.spyOn(ordersApi, "updateOrderStatusApi").mockImplementation(async (id, status) => asApi({ id, status }))
+    vi.spyOn(ordersApi, "payDraftOrderApi").mockImplementation(async (id) => asApi({ id }))
+    vi.spyOn(ordersApi, "cancelOrderApi").mockImplementation(async (id) => asApi({ id }))
+    vi.spyOn(ordersApi, "replaceOrderItemsApi").mockImplementation(async (id) => asApi({ id }))
+    vi.spyOn(ordersApi, "updateOrderDetailsApi").mockImplementation(async (id) => asApi({ id }))
   })
 
-  it("merender halaman pesanan dan membaca GET /order dan GET /order/:id", async () => {
+  it("merender halaman dan membaca GET /order serta GET /order/:id pesanan pertama", async () => {
     render(<PesananPage />)
-
     expect(screen.getByRole("heading", { name: "Pesanan" })).toBeInTheDocument()
 
     await waitFor(() => {
       expect(ordersApi.getOrdersApi).toHaveBeenCalledTimes(1)
       expect(ordersApi.getOrderByIdApi).toHaveBeenCalledWith("ord-1")
-      expect(screen.getAllByText("#ORD-1001").length).toBeGreaterThan(0)
-      expect(screen.getByText("#ORD-1002")).toBeInTheDocument()
-      expect(screen.getAllByText("Budi Santoso").length).toBeGreaterThan(0)
     })
+    expect(screen.getAllByText("INV-20260819-0001").length).toBeGreaterThan(1)
+    expect(screen.getByText("INV-20260819-0002")).toBeInTheDocument()
   })
 
-  it("menampilkan state kosong tanpa data contoh saat GET /order mengembalikan daftar kosong", async () => {
+  it("menampilkan state kosong saat GET /order kosong", async () => {
     vi.mocked(ordersApi.getOrdersApi).mockResolvedValue([])
-
     render(<PesananPage />)
-
-    await waitFor(() => {
-      expect(ordersApi.getOrdersApi).toHaveBeenCalledTimes(1)
-      expect(screen.getByTestId("empty-orders-state")).toBeInTheDocument()
-    })
-    expect(screen.queryByText(/#ORD-/)).not.toBeInTheDocument()
+    expect(await screen.findByTestId("empty-orders-state")).toBeInTheDocument()
     expect(ordersApi.getOrderByIdApi).not.toHaveBeenCalled()
+    expect(screen.getByText("Tidak ada pesanan dipilih")).toBeInTheDocument()
   })
 
-  it("dapat memilih pesanan lain dari daftar untuk menampilkan detailnya via GET /order/:id", async () => {
-    render(<PesananPage />)
-
-    await waitFor(() => {
-      expect(screen.getByText("Siti Rahma")).toBeInTheDocument()
+  it("memilih pesanan lain memuat detailnya, meski ID terenkripsi berbeda tiap respons", async () => {
+    vi.mocked(ordersApi.getOrderByIdApi).mockImplementation(async (id: string) => {
+      const found = mockApiOrders.find((o) => o.id === id) ?? mockApiOrders[0]
+      return asApi({ ...found, id: `enc-${Math.random()}` })
     })
+    render(<PesananPage />)
+    fireEvent.click(await screen.findByText("Siti Rahma", { exact: false }))
 
-    // Klik kartu pesanan Siti Rahma (#ORD-1002)
-    const siticard = screen.getByText("Siti Rahma")
-    fireEvent.click(siticard)
-
+    await waitFor(() => expect(ordersApi.getOrderByIdApi).toHaveBeenCalledWith("ord-2"))
+    const panel = screen.getByRole("complementary", { name: "Detail pesanan" })
     await waitFor(() => {
-      expect(ordersApi.getOrderByIdApi).toHaveBeenCalledWith("ord-2")
-      expect(screen.getAllByText("#ORD-1002").length).toBeGreaterThan(0)
-      expect(screen.getAllByText(/Croissant Butter/).length).toBeGreaterThan(0)
+      expect(within(panel).getByText("INV-20260819-0002")).toBeInTheDocument()
+      expect(within(panel).getByText("1× Croissant Butter")).toBeInTheDocument()
     })
   })
 
-  it("dapat mengubah status pesanan dari Diproses menjadi Selesai via PATCH /order/:id/status", async () => {
+  it("Selesaikan pesanan dibayar via PATCH status completed", async () => {
     render(<PesananPage />)
-
-    await waitFor(() => {
-      expect(screen.getByRole("button", { name: "Selesaikan" })).toBeInTheDocument()
-    })
-
-    const finishBtn = screen.getByRole("button", { name: "Selesaikan" })
-    fireEvent.click(finishBtn)
-
+    fireEvent.click(await screen.findByRole("button", { name: "Selesaikan" }))
     await waitFor(() => {
       expect(ordersApi.updateOrderStatusApi).toHaveBeenCalledWith("ord-1", "completed")
-      expect(screen.getByText(/Status pesanan berhasil diperbarui menjadi Selesai/i)).toBeInTheDocument()
+      expect(screen.getByText("Pesanan ditandai selesai.")).toBeInTheDocument()
     })
   })
 
-  it("pembayaran draft menyusul lewat PATCH status ke paid lalu PATCH /order/:id/payment", async () => {
+  it("membayar pesanan Ditahan via payDraftOrderApi lalu menampilkan struk", async () => {
+    const payBtn = await selectDraft()
+    fireEvent.click(payBtn)
+    fireEvent.click(await screen.findByRole("button", { name: "Konfirmasi Bayar" }))
+
+    await waitFor(() => {
+      expect(ordersApi.payDraftOrderApi).toHaveBeenCalledWith(
+        "ord-draft-1",
+        expect.objectContaining({ method_payment: "cash", amount_paid: 50000 }),
+      )
+      expect(screen.getByText("Pembayaran pesanan berhasil.")).toBeInTheDocument()
+      expect(screen.getByLabelText("Tutup modal struk")).toBeInTheDocument()
+    })
+  })
+
+  it("menyimpan perubahan item terlebih dahulu sebelum membuka pembayaran", async () => {
+    const payBtn = await selectDraft()
+    fireEvent.click(screen.getByRole("button", { name: "Tambah Matcha Mille Crepes" }))
+    fireEvent.click(payBtn)
+
+    await waitFor(() =>
+      expect(ordersApi.replaceOrderItemsApi).toHaveBeenCalledWith("ord-draft-1", [
+        expect.objectContaining({ product_id: "p4", qty: 2 }),
+      ]),
+    )
+    expect(await screen.findByRole("button", { name: "Konfirmasi Bayar" })).toBeInTheDocument()
+  })
+
+  it("menampilkan pesan error dari server saat pembayaran gagal", async () => {
+    vi.mocked(ordersApi.payDraftOrderApi).mockRejectedValue(new Error("Nominal tunai kurang dari total"))
+    fireEvent.click(await selectDraft())
+    fireEvent.click(await screen.findByRole("button", { name: "Konfirmasi Bayar" }))
+    expect(await screen.findByText("Nominal tunai kurang dari total")).toBeInTheDocument()
+    // Modal pembayaran tetap terbuka agar kasir bisa memperbaiki nominal
+    expect(screen.getByRole("button", { name: "Konfirmasi Bayar" })).toBeInTheDocument()
+  })
+
+  it("membatalkan pesanan setelah konfirmasi", async () => {
+    await selectDraft()
+    fireEvent.click(screen.getByRole("button", { name: "Batalkan" }))
+    fireEvent.click(screen.getByRole("button", { name: "Ya, Batalkan" }))
+    await waitFor(() => {
+      expect(ordersApi.cancelOrderApi).toHaveBeenCalledWith("ord-draft-1")
+      expect(screen.getByText("Pesanan berhasil dibatalkan.")).toBeInTheDocument()
+    })
+  })
+
+  it("mengubah tipe order & pelanggan via updateOrderDetailsApi", async () => {
+    await selectDraft()
+    fireEvent.click(screen.getByRole("button", { name: "Ubah tipe order dan data pelanggan" }))
+    fireEvent.click(screen.getByRole("button", { name: "Dine In" }))
+    fireEvent.change(screen.getByLabelText("Nomor Meja"), { target: { value: "05" } })
+    fireEvent.change(screen.getByLabelText("Nama Pelanggan"), { target: { value: "Rian P" } })
+    fireEvent.click(screen.getByRole("button", { name: "Simpan" }))
+
+    await waitFor(() => {
+      expect(ordersApi.updateOrderDetailsApi).toHaveBeenCalledWith(
+        "ord-draft-1",
+        expect.objectContaining({ customer_name: "Rian P", table_number: "05", type_order: "dine-in" }),
+      )
+      expect(screen.getByText("Data pesanan berhasil diperbarui.")).toBeInTheDocument()
+    })
+  })
+
+  it("membuka preview struk dari tombol Print", async () => {
     render(<PesananPage />)
-
-    await waitFor(() => {
-      expect(ordersApi.getOrdersApi).toHaveBeenCalled()
-      expect(screen.getByText("#ORD-1003")).toBeInTheDocument()
-    })
-
-    // Pilih pesanan draft Rian Pratama (#ORD-1003) yang statusnya pending / Menunggu
-    const draftCard = screen.getByText("#ORD-1003")
-    fireEvent.click(draftCard)
-
-    await waitFor(() => {
-      expect(screen.getByRole("button", { name: "Proses Pesanan" })).toBeInTheDocument()
-    })
-
-    const processBtn = screen.getByRole("button", { name: "Proses Pesanan" })
-    fireEvent.click(processBtn)
-
-    await waitFor(() => {
-      // 1. PATCH status ke paid
-      expect(ordersApi.updateOrderStatusApi).toHaveBeenCalledWith("ord-draft-1", "paid")
-      // 2. PATCH payment
-      expect(ordersApi.updateOrderPaymentApi).toHaveBeenCalledWith("ord-draft-1", expect.objectContaining({
-        method_payment: "cash",
-      }))
-      expect(screen.getByText(/Pesanan berhasil diproses dan pembayaran tercatat/i)).toBeInTheDocument()
-    })
+    await waitFor(() => expect(ordersApi.getOrderByIdApi).toHaveBeenCalled())
+    fireEvent.click(screen.getByRole("button", { name: "Print" }))
+    expect(screen.getByLabelText("Tutup modal struk")).toBeInTheDocument()
   })
 
-  it("dapat membuka modal data pelanggan dan memperbarui nama/meja", async () => {
-    render(<PesananPage />)
+  it("memberi tahu parent lewat onOrdersChange dan meneruskan navigasi sidebar", async () => {
+    const onOrdersChange = vi.fn()
+    const onSelectMenu = vi.fn()
+    render(<PesananPage onOrdersChange={onOrdersChange} onSelectMenu={onSelectMenu} />)
+    await waitFor(() => expect(onOrdersChange).toHaveBeenCalled())
+    expect(onOrdersChange.mock.calls[0][0]).toHaveLength(3)
 
-    const editBtn = await screen.findByRole("button", { name: "Ubah Data" })
-    fireEvent.click(editBtn)
-
-    expect(screen.getByText("Data Pelanggan")).toBeInTheDocument()
-
-    const nameInput = screen.getByLabelText("Nama Pelanggan")
-    fireEvent.change(nameInput, { target: { value: "Budi Santoso Junior" } })
-
-    const saveBtn = screen.getByRole("button", { name: "Simpan Data" })
-    fireEvent.click(saveBtn)
-
-    expect(screen.getByText(/Data pelanggan berhasil diperbarui/i)).toBeInTheDocument()
-    expect(screen.getAllByText("Budi Santoso Junior").length).toBeGreaterThan(0)
-  })
-
-  it("dapat membuka preview cetak struk dari pesanan terpilih", async () => {
-    render(<PesananPage />)
-
-    const printBtn = await screen.findByRole("button", { name: "Cetak Struk" })
-    fireEvent.click(printBtn)
-
-    expect(screen.getByText("Pembayaran Berhasil!")).toBeInTheDocument()
-    expect(screen.getByText("KOPI REMBULAN")).toBeInTheDocument()
-  })
-
-  it("memanggil onSelectMenu ketika menu navigasi sidebar diklik", () => {
-    const handleSelectMenu = vi.fn()
-    render(<PesananPage onSelectMenu={handleSelectMenu} />)
-
-    const cashierNav = screen.getByRole("button", { name: "Kasir" })
-    fireEvent.click(cashierNav)
-
-    expect(handleSelectMenu).toHaveBeenCalledWith("cashier")
-  })
-
-  it("tetap menampilkan rincian pesanan saat backend mengembalikan ID terenkripsi dinamis yang berbeda", async () => {
-    // Simulasikan enkripsi IV acak backend di mana getOrderByIdApi mengembalikan ID berbeda
-    vi.spyOn(ordersApi, "getOrderByIdApi").mockImplementation(async (id: string) => {
-      const found = mockApiOrders.find((o) => o.id === id) || mockApiOrders[0]
-      return {
-        ...found,
-        id: `encrypted-dynamic-diff-${Date.now()}`,
-      } as unknown as ordersApi.ApiOrder
-    })
-
-    render(<PesananPage />)
-
-    await waitFor(() => {
-      expect(screen.getByText("Siti Rahma")).toBeInTheDocument()
-    })
-
-    const siticard = screen.getByText("Siti Rahma")
-    fireEvent.click(siticard)
-
-    await waitFor(() => {
-      expect(screen.queryByText("Tidak ada pesanan dipilih")).not.toBeInTheDocument()
-      expect(screen.getAllByText("#ORD-1002").length).toBeGreaterThan(0)
-      expect(screen.getAllByText(/Croissant Butter/).length).toBeGreaterThan(0)
-    })
+    fireEvent.click(screen.getByRole("button", { name: "Kasir" }))
+    expect(onSelectMenu).toHaveBeenCalledWith("cashier")
   })
 })

@@ -17,6 +17,13 @@
   --border: #cdd1d5;
   --border-subtle: #e3e5e8;
   --danger: #f04343;
+  --danger-foreground: #a51f1f;
+  --danger-subtle: #fef2f2;
+  --warning: #b45309;
+  --warning-subtle: #fff8eb;
+  --info-foreground: #2340b3;
+  --info-subtle: #eef3ff;
+  --info-border: #dbe5ff;
   --positive: #31ad56;
   --positive-foreground: #288f47;
   --positive-subtle: #ebfaee;
@@ -46,6 +53,13 @@
   --color-border: var(--border);
   --color-border-subtle: var(--border-subtle);
   --color-danger: var(--danger);
+  --color-danger-foreground: var(--danger-foreground);
+  --color-danger-subtle: var(--danger-subtle);
+  --color-warning: var(--warning);
+  --color-warning-subtle: var(--warning-subtle);
+  --color-info-foreground: var(--info-foreground);
+  --color-info-subtle: var(--info-subtle);
+  --color-info-border: var(--info-border);
   --color-positive: var(--positive);
   --color-positive-foreground: var(--positive-foreground);
   --color-positive-subtle: var(--positive-subtle);

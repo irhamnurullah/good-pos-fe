@@ -21,4 +21,15 @@ describe("Badge", () => {
     expect(el.className).toContain("bg-primary")
     expect(el.className).toContain("text-primary-foreground")
   })
+
+  it.each([
+    ["warning", "bg-warning-subtle", "text-warning"],
+    ["danger", "bg-danger-subtle", "text-danger-foreground"],
+    ["info", "bg-info-subtle", "text-info-foreground"],
+  ] as const)("menerapkan varian %s dengan token yang benar", (variant, bg, text) => {
+    render(<Badge variant={variant} size="small">{variant}</Badge>)
+    const el = screen.getByText(variant)
+    expect(el.className).toContain(bg)
+    expect(el.className).toContain(text)
+  })
 })

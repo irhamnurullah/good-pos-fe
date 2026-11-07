@@ -1,63 +1,51 @@
 import { fireEvent, render, screen } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
-import { OrderItemRow } from "./order-item-row"
+import { OrderItemRow, orderItemDisplayName, orderItemLineTotal } from "./order-item-row"
 
 describe("OrderItemRow", () => {
-  const item = {
-    id: "item-1",
-    name: "Iced Matcha",
-    price: 25000,
-    quantity: 2,
-  }
+  const item = { id: "item-1", name: "Iced Matcha", price: 25000, quantity: 2 }
 
-  it("merender rincian pesanan dan total harga", () => {
+  it("merender nama, harga satuan, qty, dan ajakan tambah catatan", () => {
     render(<OrderItemRow item={item} onIncrease={vi.fn()} onDecrease={vi.fn()} />)
     expect(screen.getByText("Iced Matcha")).toBeInTheDocument()
+    expect(screen.getByText("Rp25.000")).toBeInTheDocument()
     expect(screen.getByText("2")).toBeInTheDocument()
-    expect(screen.getByText("Rp 50.000")).toBeInTheDocument()
+    expect(screen.getByText("Tambahkan catatan")).toBeInTheDocument()
   })
 
   it("memanggil callback tambah dan kurang", () => {
     const handleIncrease = vi.fn()
     const handleDecrease = vi.fn()
-    render(
-      <OrderItemRow
-        item={item}
-        onIncrease={handleIncrease}
-        onDecrease={handleDecrease}
-      />,
-    )
+    render(<OrderItemRow item={item} onIncrease={handleIncrease} onDecrease={handleDecrease} />)
     fireEvent.click(screen.getByRole("button", { name: "Tambah Iced Matcha" }))
     expect(handleIncrease).toHaveBeenCalledWith("item-1")
-
     fireEvent.click(screen.getByRole("button", { name: "Kurangi Iced Matcha" }))
     expect(handleDecrease).toHaveBeenCalledWith("item-1")
   })
 
-  it("menampilkan catatan dan persentase diskon dengan kalkulasi harga yang tepat", () => {
-    const itemWithDiscountAndNote = {
-      ...item,
-      discountPercent: 10,
-      note: "Less sugar, no ice",
-    }
+  it("menampilkan nama varian, catatan, diskon, dan membuka edit catatan", () => {
     const handleEdit = vi.fn()
-
+    const detailed = { ...item, variantName: "Large", note: "Gulanya sedikit", discountPercent: 10 }
     render(
-      <OrderItemRow
-        item={itemWithDiscountAndNote}
-        onIncrease={vi.fn()}
-        onDecrease={vi.fn()}
-        onEdit={handleEdit}
-      />,
+      <OrderItemRow item={detailed} onIncrease={vi.fn()} onDecrease={vi.fn()} onEdit={handleEdit} />,
     )
-
+    expect(screen.getByText("Iced Matcha (Large)")).toBeInTheDocument()
+    expect(screen.getByText("Gulanya sedikit")).toBeInTheDocument()
     expect(screen.getByText("-10%")).toBeInTheDocument()
-    expect(screen.getByText('"Less sugar, no ice"')).toBeInTheDocument()
-    // 25000 * 0.9 = 22500 * 2 = 45000
-    expect(screen.getByText("Rp 45.000")).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Ubah catatan Iced Matcha (Large)" }))
+    expect(handleEdit).toHaveBeenCalledWith(detailed)
+  })
 
-    const editBtn = screen.getByText("Ubah Catatan/Diskon")
-    fireEvent.click(editBtn)
-    expect(handleEdit).toHaveBeenCalledWith(itemWithDiscountAndNote)
+  it("menonaktifkan tombol tambah saat disableIncrease (stok habis)", () => {
+    const handleIncrease = vi.fn()
+    render(<OrderItemRow item={item} onIncrease={handleIncrease} onDecrease={vi.fn()} disableIncrease />)
+    const btn = screen.getByRole("button", { name: "Tambah Iced Matcha" })
+    expect(btn).toBeDisabled()
+  })
+
+  it("helper nama tampilan & subtotal baris", () => {
+    expect(orderItemDisplayName({ name: "Latte", variantName: "Hot" })).toBe("Latte (Hot)")
+    expect(orderItemDisplayName({ name: "Latte" })).toBe("Latte")
+    expect(orderItemLineTotal({ price: 25000, quantity: 2, discountPercent: 10 })).toBe(45000)
   })
 })

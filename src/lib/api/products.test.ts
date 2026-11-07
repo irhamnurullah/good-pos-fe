@@ -25,7 +25,7 @@ describe("Product API", () => {
         {
           id: "prod-1",
           name: "Iced Matcha Latte",
-          category: "Minuman",
+          category_id: "enc-cat-1",
           master_price: [{ price: 25000 }],
         },
       ]
@@ -80,7 +80,7 @@ describe("Product API", () => {
       const mockProduct = {
         id: "prod-1",
         name: "Iced Matcha Latte",
-        category: "Minuman",
+        category_id: "enc-cat-1",
         master_price: [{ price: 25000 }],
       }
 
@@ -114,7 +114,7 @@ describe("Product API", () => {
       const payload = {
         name: "Espresso Single",
         sku: "ESP-006",
-        category: "Minuman",
+        category_id: "enc-cat-1",
         stock: 50,
         is_active: true,
         price: 18000,

@@ -20,13 +20,20 @@ describe("API Mappers", () => {
       id: "enc-prod-1",
       name: "Iced Matcha Latte",
       sku: "MTC-001",
-      category: "Minuman",
+      category_id: "enc-cat-1",
+      master_category: { id: "enc-cat-1", name: "Minuman" },
       stock: 45,
+      low_stock_threshold: 5,
       is_active: true,
       image_url: "/assets/kasir/matcha.png",
       master_price: [
         { price: 25000, created_at: "2026-09-30T10:00:00Z" },
         { price: 20000, created_at: "2026-08-01T10:00:00Z" },
+      ],
+      variants: [
+        { id: "enc-var-1", name: "Regular", price_delta: 0, is_active: true },
+        { id: "enc-var-2", name: "Large", price_delta: 5000, is_active: true },
+        { id: "enc-var-3", name: "Jumbo", price_delta: 8000, is_active: false },
       ],
     }
 
@@ -38,7 +45,14 @@ describe("API Mappers", () => {
         name: "Iced Matcha Latte",
         price: 25000,
         category: "Minuman",
+        categoryId: "enc-cat-1",
         imageSrc: "/assets/kasir/matcha.png",
+        stock: 45,
+        // Varian nonaktif tidak ditawarkan di kasir
+        variants: [
+          { id: "enc-var-1", name: "Regular", priceDelta: 0 },
+          { id: "enc-var-2", name: "Large", priceDelta: 5000 },
+        ],
       })
     })
 
@@ -50,10 +64,18 @@ describe("API Mappers", () => {
         name: "Iced Matcha Latte",
         sku: "MTC-001",
         category: "Minuman",
+        categoryId: "enc-cat-1",
         price: 25000,
         stock: 45,
+        lowStockThreshold: 5,
         status: "active",
         imageSrc: "/assets/kasir/matcha.png",
+        description: undefined,
+        variants: [
+          { id: "enc-var-1", name: "Regular", priceDelta: 0, isActive: true },
+          { id: "enc-var-2", name: "Large", priceDelta: 5000, isActive: true },
+          { id: "enc-var-3", name: "Jumbo", priceDelta: 8000, isActive: false },
+        ],
       })
     })
 
@@ -79,7 +101,8 @@ describe("API Mappers", () => {
       expect(mapApiStatusToUiStatus("completed")).toBe("Selesai")
 
       expect(mapUiStatusToApiStatus("Menunggu")).toBe("pending")
-      expect(mapUiStatusToApiStatus("Diproses")).toBe("paid")
+      expect(mapUiStatusToApiStatus("Diproses")).toBe("processing")
+      expect(mapApiStatusToUiStatus("processing")).toBe("Diproses")
       expect(mapUiStatusToApiStatus("Selesai")).toBe("completed")
     })
 
@@ -131,7 +154,6 @@ describe("API Mappers", () => {
           master_product: {
             id: "enc-prod-1",
             name: "Iced Matcha",
-            category: "Minuman",
             master_price: [{ price: 25000 }],
           },
         },
@@ -152,12 +174,71 @@ describe("API Mappers", () => {
       expect(result.items).toHaveLength(1)
       expect(result.items[0]).toEqual({
         id: "enc-item-1",
+        productId: "enc-prod-1",
+        variantId: undefined,
+        variantName: undefined,
         name: "Iced Matcha",
         price: 25000,
         quantity: 2,
         note: "Less ice",
         discountPercent: undefined,
       })
+    })
+
+    it("memakai snapshot item (nama, varian, unit_price) & rincian pajak", () => {
+      const result = mapApiOrderToOrderData({
+        ...mockApiOrder,
+        type_order: "delivery",
+        status: "cancelled",
+        delivery_platform: "Shopee Food",
+        customer_phone: "+62851",
+        pax: 3,
+        subtotal: 50000,
+        service_charge: 0,
+        tax_amount: 5500,
+        rounding: 0,
+        amount_paid: 60000,
+        change_amount: 4500,
+        method_payment: "debit",
+        transaction_order: [
+          {
+            id: "enc-item-2",
+            product_id: "enc-prod-1",
+            variant_id: "enc-var-2",
+            product_name: "Cappuccino",
+            variant_name: "Large",
+            unit_price: 30000,
+            qty: 2,
+            total_price: 54000,
+            discount_percent: 10,
+            master_product: { id: "enc-prod-1", name: "Nama Baru" },
+          },
+        ],
+      })
+      expect(result.diningOption).toBe("Delivery")
+      expect(result.status).toBe("Dibatalkan")
+      expect(result.apiStatus).toBe("cancelled")
+      expect(result.deliveryPlatform).toBe("Shopee Food")
+      expect(result.taxAmount).toBe(5500)
+      expect(result.changeAmount).toBe(4500)
+      expect(result.paymentMethod).toBe("Kartu Debit")
+      expect(result.items[0]).toMatchObject({
+        name: "Cappuccino",
+        variantName: "Large",
+        variantId: "enc-var-2",
+        price: 30000,
+        discountPercent: 10,
+      })
+    })
+
+    it("fallback harga satuan dari total untuk data lama tanpa unit_price", () => {
+      const result = mapApiOrderToOrderData({
+        ...mockApiOrder,
+        transaction_order: [
+          { id: "i", product_id: "p", qty: 2, total_price: 45000, discount_percent: 10 },
+        ],
+      })
+      expect(result.items[0].price).toBe(25000)
     })
   })
 })

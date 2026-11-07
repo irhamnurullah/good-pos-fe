@@ -6,6 +6,9 @@ import {
   updateOrderStatusApi,
   updateOrderPaymentApi,
   payDraftOrderApi,
+  updateOrderDetailsApi,
+  replaceOrderItemsApi,
+  cancelOrderApi,
 } from "./orders"
 import { tokenStorage, ApiError } from "./client"
 
@@ -265,59 +268,62 @@ describe("Orders API", () => {
   })
 
   describe("payDraftOrderApi", () => {
-    it("updates status to paid, updates payment, then gets full order", async () => {
-      const payment = {
-        method_payment: "cash",
-        amount_paid: 60000,
-        change_amount: 10000,
-      }
-      const finalOrder = {
-        id: "ord-draft",
-        status: "paid",
-        method_payment: "cash",
-      }
-
-      const mockFetch = vi.fn().mockImplementation(async (url: string) => {
-        if (url.endsWith("/status")) {
-          return {
-            ok: true,
-            status: 200,
-            headers: new Headers({ "content-type": "application/json" }),
-            json: async () => ({ status: 200, data: { id: "ord-draft", status: "paid" } }),
-          }
-        }
-        if (url.endsWith("/payment")) {
-          return {
-            ok: true,
-            status: 200,
-            headers: new Headers({ "content-type": "application/json" }),
-            json: async () => ({ status: 200, data: { id: "ord-draft", ...payment } }),
-          }
-        }
-        return {
-          ok: true,
-          status: 200,
-          headers: new Headers({ "content-type": "application/json" }),
-          json: async () => ({ status: 200, data: finalOrder }),
-        }
-      })
+    it("membayar draft dalam satu panggilan PATCH /order/:id/payment", async () => {
+      const payment = { method_payment: "cash", amount_paid: 60000 }
+      const paidOrder = { id: "ord-draft", status: "paid", method_payment: "cash", change_amount: 10000 }
+      const mockFetch = vi.fn().mockResolvedValue(jsonResponse(paidOrder))
       globalThis.fetch = mockFetch
 
       const res = await payDraftOrderApi("ord-draft", payment)
 
-      expect(mockFetch).toHaveBeenCalledWith(
-        "http://localhost:3001/order/ord-draft/status",
-        expect.objectContaining({ method: "PATCH", body: JSON.stringify({ status: "paid" }) }),
-      )
+      expect(mockFetch).toHaveBeenCalledTimes(1)
       expect(mockFetch).toHaveBeenCalledWith(
         "http://localhost:3001/order/ord-draft/payment",
         expect.objectContaining({ method: "PATCH", body: JSON.stringify(payment) }),
       )
+      expect(res).toEqual(paidOrder)
+    })
+  })
+
+  describe("endpoint baru pesanan", () => {
+    it("updateOrderDetailsApi → PATCH /order/:id", async () => {
+      const mockFetch = vi.fn().mockResolvedValue(jsonResponse({ id: "o1" }))
+      globalThis.fetch = mockFetch
+      await updateOrderDetailsApi("o1", { table_number: "4", pax: 2 })
       expect(mockFetch).toHaveBeenCalledWith(
-        "http://localhost:3001/order/ord-draft",
-        expect.objectContaining({ method: "GET" }),
+        "http://localhost:3001/order/o1",
+        expect.objectContaining({ method: "PATCH", body: JSON.stringify({ table_number: "4", pax: 2 }) }),
       )
-      expect(res).toEqual(finalOrder)
+    })
+
+    it("replaceOrderItemsApi → PUT /order/:id/items", async () => {
+      const mockFetch = vi.fn().mockResolvedValue(jsonResponse({ id: "o1" }))
+      globalThis.fetch = mockFetch
+      const items = [{ product_id: "p1", variant_id: "v1", qty: 2 }]
+      await replaceOrderItemsApi("o1", items)
+      expect(mockFetch).toHaveBeenCalledWith(
+        "http://localhost:3001/order/o1/items",
+        expect.objectContaining({ method: "PUT", body: JSON.stringify({ items }) }),
+      )
+    })
+
+    it("cancelOrderApi → PATCH status cancelled", async () => {
+      const mockFetch = vi.fn().mockResolvedValue(jsonResponse({ id: "o1", status: "cancelled" }))
+      globalThis.fetch = mockFetch
+      await cancelOrderApi("o1")
+      expect(mockFetch).toHaveBeenCalledWith(
+        "http://localhost:3001/order/o1/status",
+        expect.objectContaining({ method: "PATCH", body: JSON.stringify({ status: "cancelled" }) }),
+      )
     })
   })
 })
+
+function jsonResponse(data: unknown) {
+  return {
+    ok: true,
+    status: 200,
+    headers: new Headers({ "content-type": "application/json" }),
+    json: async () => ({ status: 200, data }),
+  }
+}

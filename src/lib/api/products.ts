@@ -3,29 +3,44 @@ import type { ApiProduct, ApiMasterPrice } from "./mappers"
 
 export interface SearchProductParams {
   [key: string]: string | number | boolean | null | undefined
+  /** Cari nama atau SKU. */
   search?: string
-  category?: string
+  category_id?: string
+  active_only?: boolean
+}
+
+export interface ProductVariantInput {
+  /** Isi untuk varian yang sudah ada; kosongkan untuk varian baru. */
+  id?: string
+  name: string
+  price_delta?: number
+  is_active?: boolean
 }
 
 export interface CreateProductInput {
   name: string
   sku?: string
   description?: string
-  category: string
+  category_id: string
   stock?: number
+  low_stock_threshold?: number
   is_active?: boolean
   image_url?: string
   price: number
+  variants?: ProductVariantInput[]
 }
 
 export interface UpdateProductInput {
   name?: string
   sku?: string
   description?: string
-  category?: string
+  category_id?: string
   stock?: number
+  low_stock_threshold?: number
   is_active?: boolean
   image_url?: string
+  /** Bila dikirim = daftar varian lengkap (yang tidak dikirim akan dihapus). */
+  variants?: ProductVariantInput[]
 }
 
 export interface CreatePriceInput {
@@ -33,8 +48,8 @@ export interface CreatePriceInput {
 }
 
 /**
- * Mengambil daftar produk dari backend (GET /product).
- * Mendukung filter opsional untuk search atau category.
+ * Mengambil daftar produk tenant (GET /product, butuh token).
+ * Mendukung filter search (nama/SKU), category_id, dan active_only.
  */
 export async function getProductsApi(
   params?: SearchProductParams,

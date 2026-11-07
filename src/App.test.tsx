@@ -4,6 +4,10 @@ import App from "./App"
 import * as authApi from "@/lib/api/auth"
 import * as productsApi from "@/lib/api/products"
 import * as ordersApi from "@/lib/api/orders"
+import * as categoriesApi from "@/lib/api/categories"
+import * as tenantApi from "@/lib/api/tenant"
+import * as inventoryApi from "@/lib/api/inventory"
+import * as reportsApi from "@/lib/api/reports"
 import { tokenStorage } from "@/lib/api/client"
 
 const mockOrders = [
@@ -27,7 +31,6 @@ const mockOrders = [
         master_product: {
           id: "p1",
           name: "Iced Matcha",
-          category: "Minuman",
           master_price: [{ price: 25000 }],
         },
       },
@@ -40,6 +43,20 @@ describe("App", () => {
     localStorage.clear()
     vi.restoreAllMocks()
     vi.spyOn(productsApi, "getProductsApi").mockResolvedValue([])
+    vi.spyOn(categoriesApi, "getCategoriesApi").mockResolvedValue([])
+    vi.spyOn(tenantApi, "getTenantProfileApi").mockResolvedValue({
+      id: "t-1",
+      name: "Kopi Rembulan",
+      initials: "KO",
+      tax_percent: 11,
+      service_charge_percent: 5,
+      service_dine_in_only: true,
+      rounding_unit: 100,
+    })
+    vi.spyOn(inventoryApi, "getInventoryApi").mockResolvedValue({
+      items: [],
+      summary: { total: 0, low_count: 0, out_count: 0, categories: [] },
+    })
     vi.spyOn(ordersApi, "getOrdersApi").mockResolvedValue(
       mockOrders as unknown as ordersApi.ApiOrder[],
     )
@@ -138,12 +155,14 @@ describe("App", () => {
       expect(screen.getByText("Ayu Lestari")).toBeInTheDocument()
     })
 
-    // 6. Berpindah ke menu Produk
-    const productsNavBtn = screen.getByRole("button", { name: "Produk" })
-    fireEvent.click(productsNavBtn)
-
-    expect(screen.getByRole("heading", { name: "Produk" })).toBeInTheDocument()
-    expect(screen.getByText("Daftar Produk")).toBeInTheDocument()
+    // 6. Peran Kasir tidak melihat menu manajemen; bisa membuka Inventori
+    expect(screen.queryByRole("button", { name: "Produk" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Laporan" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Dashboard" })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Inventori" }))
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Inventori" })).toBeInTheDocument()
+    })
     expect(screen.getByText("Ayu Lestari")).toBeInTheDocument()
 
     // 7. Kembali ke menu Kasir
@@ -205,5 +224,50 @@ describe("App", () => {
       expect(screen.queryByRole("heading", { name: "Kasir" })).not.toBeInTheDocument()
       expect(tokenStorage.get()).toBeNull()
     })
+  })
+})
+
+describe("App — peran Pemilik", () => {
+  beforeEach(() => {
+    localStorage.clear()
+    vi.restoreAllMocks()
+  })
+
+  it("setelah PIN, Pemilik masuk ke Dashboard dan melihat menu manajemen", async () => {
+    tokenStorage.set(authApi.createMockJwt({ pin_verified: true }))
+    vi.spyOn(authApi, "getProfileApi").mockResolvedValue({
+      id: "u-9",
+      name: "Rina Kartika",
+      email: "pemilik@pos.com",
+      role: "Pemilik",
+    })
+    vi.spyOn(ordersApi, "getOrdersApi").mockResolvedValue([])
+    vi.spyOn(tenantApi, "getTenantProfileApi").mockResolvedValue({
+      id: "t-1",
+      name: "Kopi Rembulan",
+      initials: "KO",
+      tax_percent: 11,
+      service_charge_percent: 5,
+      service_dine_in_only: true,
+      rounding_unit: 100,
+    })
+    vi.spyOn(reportsApi, "getDashboardApi").mockResolvedValue({
+      date: "2026-11-07",
+      today: {
+        transactions: 0, subtotal: 0, service_charge: 0, tax: 0, rounding: 0,
+        total: 0, items_sold: 0, average: 0,
+      },
+      top_products: [],
+      recent_orders: [],
+    })
+
+    render(<App />)
+
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Dashboard" })).toBeInTheDocument()
+    })
+    for (const menu of ["Produk", "Laporan", "Pengguna", "Profil"]) {
+      expect(screen.getByRole("button", { name: menu })).toBeInTheDocument()
+    }
   })
 })
