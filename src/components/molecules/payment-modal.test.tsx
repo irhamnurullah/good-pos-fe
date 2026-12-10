@@ -1,142 +1,176 @@
 import { render, screen, fireEvent } from "@testing-library/react"
 import { describe, it, expect, vi } from "vitest"
-import { PaymentModal } from "./payment-modal"
+import { PaymentModal, quickCashSuggestions } from "./payment-modal"
+import { DEFAULT_PRICING } from "@/lib/order-calc"
+
+// Default pricing: PPN 11%, service 5% (dine-in), pembulatan 100
+const items = [
+  { id: "1", name: "Iced Matcha", price: 25000, quantity: 1 },
+  { id: "2", name: "Iced Latte", price: 25000, quantity: 1 },
+]
+// Subtotal 50.000 → service 2.500 → PPN 5.775 → 58.275 → dibulatkan 58.300
 
 describe("PaymentModal", () => {
-  const dummyItems = [
-    { id: "1", name: "Iced Matcha", price: 25000, quantity: 2 },
-    { id: "2", name: "Roti Bakar", price: 15000, quantity: 1, discountPercent: 10 },
-  ]
-  // Subtotal = 50.000 + 15.000 = 65.000
-  // Discount = 1.500
-  // Total = 63.500
-
   it("tidak menampilkan apapun saat isOpen false", () => {
     const { container } = render(
-      <PaymentModal
-        isOpen={false}
-        items={dummyItems}
-        diningOption="Dine In"
-        onSuccess={vi.fn()}
-        onClose={vi.fn()}
-      />,
+      <PaymentModal isOpen={false} items={items} diningOption="Dine In" onSuccess={vi.fn()} onClose={vi.fn()} />,
     )
     expect(container.firstChild).toBeNull()
   })
 
-  it("merender rincian tagihan dan metode bayar", () => {
+  it("menghitung total dari items + pajak tenant bila total tidak diberikan", () => {
+    render(
+      <PaymentModal isOpen items={items} diningOption="Dine In" customerName="Irham" onSuccess={vi.fn()} onClose={vi.fn()} />,
+    )
+    expect(screen.getByRole("dialog")).toBeInTheDocument()
+    expect(screen.getByText("Pembayaran")).toBeInTheDocument()
+    expect(screen.getByTestId("payment-total")).toHaveTextContent("Rp58.300")
+    expect(screen.getByText("Pelanggan: Irham")).toBeInTheDocument()
+    expect(screen.getByText("Service Charge")).toBeInTheDocument()
+    expect(screen.getByText("Rp2.500")).toBeInTheDocument()
+    expect(screen.getByText("PPN (11%)")).toBeInTheDocument()
+    expect(screen.getByText("Rp5.775")).toBeInTheDocument()
+    expect(screen.getByText("Rp25")).toBeInTheDocument()
+    expect(screen.getByRole("radio", { name: "Tunai" })).toHaveAttribute("aria-checked", "true")
+    expect(screen.getByRole("radio", { name: "QRIS" })).toBeInTheDocument()
+    expect(screen.getByRole("radio", { name: "Transfer Bank" })).toBeInTheDocument()
+  })
+
+  it("tanpa nama pelanggan menampilkan Guest; Takeaway tanpa service charge", () => {
+    render(<PaymentModal isOpen items={items} diningOption="Take Away" onSuccess={vi.fn()} onClose={vi.fn()} />)
+    expect(screen.getByText("Guest")).toBeInTheDocument()
+    expect(screen.getByText("Takeaway")).toBeInTheDocument()
+    // 50.000 + PPN 5.500 = 55.500
+    expect(screen.getByTestId("payment-total")).toHaveTextContent("Rp55.500")
+  })
+
+  it("memakai total eksplisit bila diberikan", () => {
     render(
       <PaymentModal
-        isOpen={true}
-        items={dummyItems}
+        isOpen
+        items={items}
         diningOption="Dine In"
-        customerName="Irham"
+        totals={{ subtotal: 50000, serviceCharge: 5000, tax: 6050, rounding: 950, total: 62000 }}
+        pricing={DEFAULT_PRICING}
         onSuccess={vi.fn()}
         onClose={vi.fn()}
       />,
     )
-
-    expect(screen.getByRole("dialog")).toBeInTheDocument()
-    expect(screen.getByText("Pembayaran")).toBeInTheDocument()
-    expect(screen.getByText(/Pelanggan: Irham/)).toBeInTheDocument()
-    expect(screen.getByText("Rp 63.500")).toBeInTheDocument()
-    expect(screen.getByText("Tunai")).toBeInTheDocument()
-    expect(screen.getByText("QRIS")).toBeInTheDocument()
-    expect(screen.getByText("Transfer/Bank")).toBeInTheDocument()
+    expect(screen.getByTestId("payment-total")).toHaveTextContent("Rp62.000")
   })
 
-  it("mengaktifkan tombol bayar tunai saat uang pas dipilih dan menghitung kembalian", () => {
-    const handleSuccess = vi.fn()
-
-    render(
-      <PaymentModal
-        isOpen={true}
-        items={dummyItems}
-        diningOption="Dine In"
-        onSuccess={handleSuccess}
-        onClose={vi.fn()}
-      />,
-    )
-
+  it("tunai: nominal kurang menampilkan error & Kurang Bayar, tombol nonaktif", () => {
+    render(<PaymentModal isOpen items={items} diningOption="Dine In" onSuccess={vi.fn()} onClose={vi.fn()} />)
     const payButton = screen.getByRole("button", { name: "Selesaikan Pembayaran" })
     expect(payButton).toBeDisabled()
 
-    // Klik tombol Uang Pas
-    const uangPasBtn = screen.getByRole("button", { name: "Uang Pas" })
-    fireEvent.click(uangPasBtn)
+    fireEvent.change(screen.getByLabelText("Nominal Pembayaran"), { target: { value: "8300" } })
+    expect(screen.getByText("Nominal kurang dari total tagihan")).toBeInTheDocument()
+    expect(screen.getByText("Kurang Bayar")).toBeInTheDocument()
+    expect(screen.getByTestId("cash-change")).toHaveTextContent("-50.000")
+    expect(screen.getByLabelText("Nominal Pembayaran")).toHaveValue("8.300")
+    expect(payButton).toBeDisabled()
+  })
 
-    expect(payButton).not.toBeDisabled()
-    expect(screen.getByText("Rp 0")).toBeInTheDocument() // Kembalian 0
+  it("tunai: quick chip mengubah nominal dan menghitung kembalian", () => {
+    const handleSuccess = vi.fn()
+    render(<PaymentModal isOpen items={items} diningOption="Dine In" onSuccess={handleSuccess} onClose={vi.fn()} />)
 
-    fireEvent.click(payButton)
+    fireEvent.click(screen.getByRole("button", { name: "100.000" }))
+    expect(screen.getByText("Kembalian")).toBeInTheDocument()
+    expect(screen.getByTestId("cash-change")).toHaveTextContent("41.700")
+
+    fireEvent.click(screen.getByRole("button", { name: "Uang Pas" }))
+    expect(screen.getByTestId("cash-change")).toHaveTextContent("0")
+
+    fireEvent.click(screen.getByRole("button", { name: "Selesaikan Pembayaran" }))
     expect(handleSuccess).toHaveBeenCalledWith(
       expect.objectContaining({
         paymentMethod: "Tunai",
-        totalAmount: 63500,
-        amountPaid: 63500,
+        totalAmount: 58300,
+        amountPaid: 58300,
         change: 0,
+        serviceCharge: 2500,
+        tax: 5775,
+        rounding: 25,
       }),
     )
   })
 
-  it("dapat memilih metode QRIS dan menyelesaikan pembayaran", () => {
+  it("QRIS: nominal terkunci sebesar total, instruksi tampil", () => {
     const handleSuccess = vi.fn()
+    render(<PaymentModal isOpen items={items} diningOption="Take Away" onSuccess={handleSuccess} onClose={vi.fn()} />)
+    fireEvent.click(screen.getByRole("radio", { name: "QRIS" }))
 
-    render(
-      <PaymentModal
-        isOpen={true}
-        items={dummyItems}
-        diningOption="Take Away"
-        onSuccess={handleSuccess}
-        onClose={vi.fn()}
-      />,
-    )
+    expect(
+      screen.getByText("Pencatatan pembayaran QR statis, generate QR dinamis pada layar belum tersedia"),
+    ).toBeInTheDocument()
+    expect(screen.getByText("Instruksi")).toBeInTheDocument()
+    expect(screen.getByLabelText("Nominal Pembayaran")).toHaveAttribute("readonly")
+    expect(screen.getByLabelText("Nominal Pembayaran")).toHaveValue("55.500")
 
-    const qrisTab = screen.getByRole("button", { name: "QRIS" })
-    fireEvent.click(qrisTab)
-
-    expect(screen.getByText("Scan QRIS Good POS")).toBeInTheDocument()
-
-    const payButton = screen.getByRole("button", { name: "Selesaikan Pembayaran" })
-    expect(payButton).not.toBeDisabled()
-
-    fireEvent.click(payButton)
+    fireEvent.click(screen.getByRole("button", { name: "Selesaikan Pembayaran" }))
     expect(handleSuccess).toHaveBeenCalledWith(
-      expect.objectContaining({
-        paymentMethod: "QRIS",
-        diningOption: "Take Away",
-        totalAmount: 63500,
-      }),
+      expect.objectContaining({ paymentMethod: "QRIS", diningOption: "Take Away", amountPaid: 55500 }),
     )
   })
 
-  it("dapat memilih metode Transfer/Bank dan memilih rekening", () => {
+  it("Transfer Bank: nomor rekening + catatan dikirim sebagai bankName", () => {
     const handleSuccess = vi.fn()
+    render(<PaymentModal isOpen items={items} diningOption="Dine In" onSuccess={handleSuccess} onClose={vi.fn()} />)
+    fireEvent.click(screen.getByRole("radio", { name: "Transfer Bank" }))
 
-    render(
-      <PaymentModal
-        isOpen={true}
-        items={dummyItems}
-        diningOption="Dine In"
-        onSuccess={handleSuccess}
-        onClose={vi.fn()}
-      />,
-    )
-
-    const transferTab = screen.getByRole("button", { name: "Transfer/Bank" })
-    fireEvent.click(transferTab)
-
-    const mandiriBtn = screen.getByRole("button", { name: "Mandiri" })
-    fireEvent.click(mandiriBtn)
-
-    const payButton = screen.getByRole("button", { name: "Selesaikan Pembayaran" })
-    fireEvent.click(payButton)
-
+    fireEvent.change(screen.getByLabelText("Nomor Rekening"), { target: { value: "1234567" } })
+    fireEvent.change(screen.getByLabelText("Catatan"), { target: { value: "BCA - John Doe" } })
+    fireEvent.click(screen.getByRole("button", { name: "Selesaikan Pembayaran" }))
     expect(handleSuccess).toHaveBeenCalledWith(
       expect.objectContaining({
         paymentMethod: "Transfer/Bank",
-        bankName: "Mandiri",
+        bankName: "BCA - John Doe (1234567)",
+        accountNumber: "1234567",
       }),
     )
+  })
+
+  it("variant page tanpa overlay, menampilkan galat server, dan tombol kembali menutup", () => {
+    const handleClose = vi.fn()
+    render(
+      <PaymentModal
+        isOpen
+        variant="page"
+        items={items}
+        diningOption="Dine In"
+        errorMessage="Nominal kurang dari total tagihan"
+        isSubmitting
+        onSuccess={vi.fn()}
+        onClose={handleClose}
+      />,
+    )
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    expect(screen.getByRole("region", { name: "Pembayaran" })).toBeInTheDocument()
+    expect(screen.getByRole("alert")).toHaveTextContent("Nominal kurang dari total tagihan")
+    expect(screen.getByRole("button", { name: "Memproses..." })).toBeDisabled()
+    fireEvent.click(screen.getByRole("button", { name: "Tutup dialog pembayaran" }))
+    expect(handleClose).toHaveBeenCalledTimes(1)
+  })
+
+  it("menampilkan nama varian pada detail pesanan", () => {
+    render(
+      <PaymentModal
+        isOpen
+        items={[{ id: "a", name: "Kopi", variantName: "Large", price: 20000, quantity: 2 }]}
+        diningOption="Dine In"
+        onSuccess={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    )
+    expect(screen.getByText("Kopi (Large)")).toBeInTheDocument()
+    expect(screen.getByText("x2")).toBeInTheDocument()
+  })
+
+  it("quickCashSuggestions mengikuti Figma (62.000 → 75.000, 100.000)", () => {
+    expect(quickCashSuggestions(62000)).toEqual([75000, 100000])
+    expect(quickCashSuggestions(0)).toEqual([])
+    expect(quickCashSuggestions(100000)).toEqual([])
   })
 })

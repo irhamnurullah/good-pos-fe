@@ -14,18 +14,35 @@ export interface ApiMasterPrice {
   updated_at?: string
 }
 
+export interface ApiCategoryRef {
+  id: string
+  name: string
+}
+
+export interface ApiProductVariant {
+  id: string
+  product_id?: string
+  name: string
+  price_delta: number
+  is_active: boolean
+  sort_order?: number
+}
+
 export interface ApiProduct {
   id: string
   name: string
   sku?: string | null
   description?: string | null
-  category: string
+  category_id?: string | null
+  master_category?: ApiCategoryRef | null
   stock?: number | null
+  low_stock_threshold?: number | null
   is_active?: boolean | null
   image_url?: string | null
   created_at?: string
   updated_at?: string
   master_price?: ApiMasterPrice[]
+  variants?: ApiProductVariant[]
 }
 
 export interface ApiTransactionOrder {
@@ -35,20 +52,38 @@ export interface ApiTransactionOrder {
   total_price: number
   discount_percent?: number | null
   notes?: string | null
+  variant_id?: string | null
+  product_name?: string | null
+  variant_name?: string | null
+  unit_price?: number | null
   created_at?: string
   updated_at?: string
   customer_order_id?: string
-  master_product?: ApiProduct
+  master_product?: Pick<ApiProduct, "id" | "name"> & Partial<ApiProduct>
+  variant?: { id: string; name: string; price_delta: number } | null
 }
 
 export interface ApiOrder {
   id: string
   customer_name: string
-  type_order: "dine-in" | "takeaway" | string
+  customer_phone?: string | null
+  type_order: "dine-in" | "takeaway" | "delivery" | string
   table_number?: string | null
-  status: "pending" | "paid" | "completed" | "cancelled" | string
+  pax?: number | null
+  delivery_platform?: string | null
+  /** Status pesanan: pending (ditahan) | processing (diproses) | completed | cancelled. */
+  status: "pending" | "processing" | "completed" | "cancelled" | string
+  /** Status bayar, terpisah dari status pesanan. */
+  payment_status?: "unpaid" | "paid" | string
+  paid_at?: string | null
   notes?: string | null
-  method_payment?: "cash" | "qris" | "transfer" | string | null
+  method_payment?: "cash" | "qris" | "transfer" | "debit" | "credit" | string | null
+  subtotal?: number
+  discount_total?: number
+  service_charge?: number
+  tax_amount?: number
+  rounding?: number
+  /** Grand total (setelah service, pajak & pembulatan). */
   payment_amount: number
   amount_paid?: number | null
   change_amount?: number | null
@@ -83,8 +118,13 @@ export function mapApiProductToCatalogProduct(apiProduct: ApiProduct): Product {
     id: String(apiProduct.id),
     name: apiProduct.name,
     price: getLatestProductPrice(apiProduct),
-    category: apiProduct.category,
+    category: apiProduct.master_category?.name ?? "Tanpa kategori",
+    categoryId: apiProduct.master_category?.id ?? apiProduct.category_id ?? undefined,
     imageSrc: apiProduct.image_url || "/assets/kasir/matcha.png",
+    stock: apiProduct.stock ?? 0,
+    variants: (apiProduct.variants ?? [])
+      .filter((v) => v.is_active)
+      .map((v) => ({ id: String(v.id), name: v.name, priceDelta: v.price_delta })),
   }
 }
 
@@ -96,11 +136,20 @@ export function mapApiProductToProductItem(apiProduct: ApiProduct): ProductItem 
     id: String(apiProduct.id),
     name: apiProduct.name,
     sku: apiProduct.sku || "-",
-    category: apiProduct.category,
+    category: apiProduct.master_category?.name ?? "Tanpa kategori",
+    categoryId: apiProduct.master_category?.id ?? apiProduct.category_id ?? undefined,
     price: getLatestProductPrice(apiProduct),
     stock: apiProduct.stock ?? 0,
+    lowStockThreshold: apiProduct.low_stock_threshold ?? 5,
     status: apiProduct.is_active === false ? "inactive" : "active",
     imageSrc: apiProduct.image_url || "/assets/kasir/matcha.png",
+    description: apiProduct.description ?? undefined,
+    variants: (apiProduct.variants ?? []).map((v) => ({
+      id: String(v.id),
+      name: v.name,
+      priceDelta: v.price_delta,
+      isActive: v.is_active,
+    })),
   }
 }
 
@@ -115,8 +164,11 @@ export function mapApiStatusToUiStatus(apiStatus: string | null | undefined): Or
   switch (apiStatus) {
     case "completed":
       return "Selesai"
-    case "paid":
+    case "processing":
+    case "paid": // data lama
       return "Diproses"
+    case "cancelled":
+      return "Dibatalkan"
     case "pending":
     default:
       return "Menunggu"
@@ -128,12 +180,14 @@ export function mapApiStatusToUiStatus(apiStatus: string | null | undefined): Or
  */
 export function mapUiStatusToApiStatus(
   uiStatus: OrderStatus,
-): "pending" | "paid" | "completed" {
+): "pending" | "processing" | "completed" | "cancelled" {
   switch (uiStatus) {
     case "Selesai":
       return "completed"
     case "Diproses":
-      return "paid"
+      return "processing"
+    case "Dibatalkan":
+      return "cancelled"
     case "Menunggu":
     default:
       return "pending"
@@ -149,15 +203,23 @@ export function mapApiTypeOrderToUi(typeOrder: string): DiningOption {
   if (typeOrder === "takeaway" || typeOrder === "Take Away") {
     return "Take Away"
   }
+  if (typeOrder === "delivery" || typeOrder === "Delivery") {
+    return "Delivery"
+  }
   return "Dine In"
 }
 
 /**
  * Maps UI DiningOption to API type_order
  */
-export function mapUiDiningOptionToApi(diningOption: DiningOption | string): "dine-in" | "takeaway" {
+export function mapUiDiningOptionToApi(
+  diningOption: DiningOption | string,
+): "dine-in" | "takeaway" | "delivery" {
   if (diningOption === "Take Away" || diningOption === "takeaway") {
     return "takeaway"
+  }
+  if (diningOption === "Delivery" || diningOption === "delivery") {
+    return "delivery"
   }
   return "dine-in"
 }
@@ -173,6 +235,10 @@ export function mapApiPaymentMethodToUi(method: string | null | undefined): stri
       return "QRIS"
     case "transfer":
       return "Transfer/Bank"
+    case "debit":
+      return "Kartu Debit"
+    case "credit":
+      return "Kartu Kredit"
     default:
       return method || "-"
   }
@@ -183,14 +249,19 @@ export function mapApiPaymentMethodToUi(method: string | null | undefined): stri
  */
 export function mapUiPaymentMethodToApi(
   method: string | null | undefined,
-): "cash" | "qris" | "transfer" | undefined {
+): "cash" | "qris" | "transfer" | "debit" | "credit" | undefined {
   switch (method) {
     case "Tunai":
       return "cash"
     case "QRIS":
       return "qris"
     case "Transfer/Bank":
+    case "Transfer Bank":
       return "transfer"
+    case "Kartu Debit":
+      return "debit"
+    case "Kartu Kredit":
+      return "credit"
     default:
       return undefined
   }
@@ -226,21 +297,28 @@ export function formatApiDateToUi(dateString: string): string {
  */
 export function mapApiOrderToOrderData(apiOrder: ApiOrder): OrderData {
   const items = (apiOrder.transaction_order || []).map((t) => {
-    const productName = t.master_product?.name || `Produk #${t.product_id}`
+    const productName =
+      t.product_name || t.master_product?.name || `Produk #${t.product_id}`
+    const variantName = t.variant_name || t.variant?.name || undefined
+    const discount = t.discount_percent ?? 0
+    // unit_price adalah snapshot harga saat order; fallback untuk data lama
     const price =
-      t.master_product && t.master_product.master_price && t.master_product.master_price.length > 0
-        ? t.master_product.master_price[0].price
+      t.unit_price && t.unit_price > 0
+        ? t.unit_price
         : t.qty > 0
-          ? Math.round(t.total_price / t.qty)
+          ? Math.round((t.total_price * 100) / Math.max(1, 100 - discount) / t.qty)
           : t.total_price
 
     return {
       id: String(t.id),
+      productId: t.product_id ? String(t.product_id) : undefined,
+      variantId: t.variant_id ? String(t.variant_id) : undefined,
+      variantName,
       name: productName,
       price,
       quantity: t.qty,
       note: t.notes || undefined,
-      discountPercent: t.discount_percent && t.discount_percent > 0 ? t.discount_percent : undefined,
+      discountPercent: discount > 0 ? discount : undefined,
     }
   })
 
@@ -248,12 +326,33 @@ export function mapApiOrderToOrderData(apiOrder: ApiOrder): OrderData {
     id: String(apiOrder.id),
     orderNumber: apiOrder.invoice || `#ORD-${String(apiOrder.id).slice(-4)}`,
     date: formatApiDateToUi(apiOrder.created_at),
+    createdAt: apiOrder.created_at,
     diningOption: mapApiTypeOrderToUi(apiOrder.type_order),
     customerName: apiOrder.customer_name,
+    customerPhone: apiOrder.customer_phone || undefined,
     tableNumber: apiOrder.table_number || undefined,
+    pax: apiOrder.pax ?? undefined,
+    deliveryPlatform: apiOrder.delivery_platform || undefined,
+    notes: apiOrder.notes || undefined,
     status: mapApiStatusToUiStatus(apiOrder.status),
+    apiStatus: apiOrder.status,
+    // Data lama tanpa payment_status: paid/completed dianggap lunas
+    isPaid:
+      apiOrder.payment_status !== undefined
+        ? apiOrder.payment_status === "paid"
+        : apiOrder.status === "paid" || apiOrder.status === "completed",
+    paidAt: apiOrder.paid_at ?? undefined,
+    subtotal: apiOrder.subtotal,
+    discountTotal: apiOrder.discount_total,
+    serviceCharge: apiOrder.service_charge,
+    taxAmount: apiOrder.tax_amount,
+    rounding: apiOrder.rounding,
     totalAmount: apiOrder.payment_amount,
+    amountPaid: apiOrder.amount_paid ?? undefined,
+    changeAmount: apiOrder.change_amount ?? undefined,
+    bankName: apiOrder.bank_name || undefined,
     paymentMethod: mapApiPaymentMethodToUi(apiOrder.method_payment),
+    cashierName: apiOrder.master_user?.name,
     items,
   }
 }

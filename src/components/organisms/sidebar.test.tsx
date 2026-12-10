@@ -26,4 +26,24 @@ describe("Sidebar", () => {
     fireEvent.click(toggleBtn)
     expect(handleToggle).toHaveBeenCalledTimes(1)
   })
+
+  it("menyembunyikan menu sesuai peran Kasir", () => {
+    render(<Sidebar role="Kasir" />)
+    expect(screen.getByRole("button", { name: "Kasir" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Inventori" })).toBeInTheDocument()
+    expect(screen.queryByText("Dashboard")).not.toBeInTheDocument()
+    expect(screen.queryByText("Laporan")).not.toBeInTheDocument()
+    expect(screen.queryByText("Pengguna")).not.toBeInTheDocument()
+  })
+
+  it("Pemilik melihat menu Pengguna & Profil", () => {
+    render(<Sidebar role="Pemilik" />)
+    expect(screen.getByText("Pengguna")).toBeInTheDocument()
+    expect(screen.getByText("Profil")).toBeInTheDocument()
+  })
+
+  it("menampilkan badge jumlah pada menu", () => {
+    render(<Sidebar badges={{ orders: 2 }} />)
+    expect(screen.getByLabelText("2 Pesanan menunggu")).toHaveTextContent("2")
+  })
 })

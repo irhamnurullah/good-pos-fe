@@ -1,14 +1,36 @@
 import { Badge } from "@/components/atoms/badge"
+import { formatRupiah } from "@/lib/format"
+import { ORDER_STATUS_LABEL, diningLabel, formatItemName, lineTotal } from "@/components/molecules/order-helpers"
 import { cn } from "@/lib/utils"
 
-export type OrderStatus = "Diproses" | "Selesai" | "Menunggu"
+export type OrderStatus = "Diproses" | "Selesai" | "Menunggu" | "Dibatalkan"
 
 export type OrderData = {
   id: string
   orderNumber: string
   date: string
-  diningOption: "Dine In" | "Take Away"
+  diningOption: "Dine In" | "Take Away" | "Delivery"
   customerName: string
+  /** Nilai mentah dari API (pending | processing | completed | cancelled). */
+  apiStatus?: string
+  /** Sudah lunas (bayar di awal maupun di akhir). Terpisah dari status pesanan. */
+  isPaid?: boolean
+  paidAt?: string
+  /** Tanggal ISO dari API, untuk filter/sort. */
+  createdAt?: string
+  customerPhone?: string
+  pax?: number
+  deliveryPlatform?: string
+  notes?: string
+  subtotal?: number
+  discountTotal?: number
+  serviceCharge?: number
+  taxAmount?: number
+  rounding?: number
+  amountPaid?: number
+  changeAmount?: number
+  bankName?: string
+  cashierName?: string
   tableNumber?: string
   status: OrderStatus
   totalAmount: number
@@ -18,91 +40,126 @@ export type OrderData = {
     name: string
     price: number
     quantity: number
+    productId?: string
+    variantId?: string
+    variantName?: string
     note?: string
     discountPercent?: number
   }>
+}
+
+export type OrderLineItem = OrderData["items"][number]
+
+const STATUS_BADGE_VARIANT = {
+  Menunggu: "warning",
+  Diproses: "info",
+  Selesai: "positive",
+  Dibatalkan: "danger",
+} as const
+
+export function OrderStatusBadge({ status }: { status: OrderStatus }) {
+  return (
+    <Badge variant={STATUS_BADGE_VARIANT[status] ?? "neutral"} size="small">
+      {ORDER_STATUS_LABEL[status] ?? status}
+    </Badge>
+  )
 }
 
 export type OrderCardProps = {
   order: OrderData
   isSelected?: boolean
   onSelect: (order: OrderData) => void
+  /** Jumlah item yang ditampilkan sebelum "+N produk lagi". */
+  maxVisibleItems?: number
   className?: string
+}
+
+const ICON_PROPS = {
+  viewBox: "0 0 24 24",
+  fill: "none",
+  stroke: "currentColor",
+  strokeWidth: 1.8,
+  strokeLinecap: "round" as const,
+  strokeLinejoin: "round" as const,
+  "aria-hidden": true,
 }
 
 export function OrderCard({
   order,
   isSelected = false,
   onSelect,
+  maxVisibleItems = 2,
   className,
 }: OrderCardProps) {
-  const totalItemCount = order.items.reduce((sum, item) => sum + item.quantity, 0)
-  const itemsSummary = order.items
-    .map((item) => `${item.quantity}× ${item.name}`)
-    .join(", ")
-
-  const formattedTotal = new Intl.NumberFormat("id-ID", {
-    style: "currency",
-    currency: "IDR",
-    minimumFractionDigits: 0,
-  }).format(order.totalAmount)
-
-  const getStatusBadge = (status: OrderStatus) => {
-    switch (status) {
-      case "Selesai":
-        return <Badge variant="positive" size="small">Selesai</Badge>
-      case "Diproses":
-        return <Badge variant="brand" size="small">Diproses</Badge>
-      case "Menunggu":
-      default:
-        return <Badge variant="neutral" size="small">Menunggu</Badge>
-    }
-  }
+  const visibleItems = order.items.slice(0, maxVisibleItems)
+  const hiddenCount = order.items.length - visibleItems.length
 
   return (
     <button
       type="button"
       onClick={() => onSelect(order)}
       aria-pressed={isSelected}
+      data-testid="order-card"
       className={cn(
-        "flex w-full flex-col rounded-control border p-4 text-left transition-all outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
+        "flex w-full flex-col gap-3 rounded-2xl border p-4 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
         isSelected
-          ? "border-primary bg-primary-subtle/30 shadow-xs"
-          : "border-border bg-background hover:border-primary/50 hover:bg-surface",
+          ? "border-primary bg-primary-subtle"
+          : "border-border bg-background hover:border-primary/50",
         className,
       )}
     >
-      <div className="flex items-start justify-between gap-2 border-b border-border-subtle pb-3">
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-body font-bold text-foreground">
-              {order.orderNumber}
-            </span>
-            <span className="rounded bg-surface px-1.5 py-0.5 text-caption font-medium text-subtle whitespace-nowrap">
-              {order.diningOption}
-            </span>
-          </div>
-          <p className="mt-0.5 text-caption text-subtle">{order.date}</p>
-        </div>
-        <div className="shrink-0">{getStatusBadge(order.status)}</div>
-      </div>
-
-      <div className="flex flex-col gap-1 py-3">
-        <div className="flex items-center justify-between text-caption">
-          <span className="truncate font-semibold text-foreground">
-            {order.customerName}
-            {order.tableNumber ? ` • Meja ${order.tableNumber}` : ""}
+      <div className="flex flex-col gap-1">
+        <div className="flex items-start justify-between gap-2">
+          <span className="min-w-0 truncate text-action font-semibold text-foreground">
+            {order.orderNumber}
           </span>
-          <span className="shrink-0 text-subtle">{totalItemCount} produk</span>
+          <div className="flex shrink-0 items-center gap-1">
+            <OrderStatusBadge status={order.status} />
+            {order.status === "Diproses" && !order.isPaid && (
+              <Badge variant="warning" size="small">
+                Belum bayar
+              </Badge>
+            )}
+          </div>
         </div>
-        <p className="line-clamp-2 text-caption text-subtle">
-          {itemsSummary}
-        </p>
+        <span className="flex items-center gap-2 text-body text-subtle">
+          <svg className="size-5 shrink-0" {...ICON_PROPS}>
+            <circle cx="12" cy="12" r="9" />
+            <path d="M12 7v5l3 2" />
+          </svg>
+          {order.date}
+        </span>
+        <span className="flex min-w-0 items-center gap-2 text-body text-subtle">
+          <svg className="size-5 shrink-0" {...ICON_PROPS}>
+            <path d="M4 16a8 8 0 0 1 16 0z" />
+            <path d="M3 19h18M12 6v2" />
+          </svg>
+          <span className="truncate">
+            {diningLabel(order.diningOption)}
+            {order.tableNumber ? ` • Meja ${order.tableNumber}` : ""} • {order.customerName}
+          </span>
+        </span>
       </div>
 
-      <div className="flex items-center justify-between border-t border-border-subtle pt-3">
-        <span className="text-caption text-subtle">Total Pesanan</span>
-        <span className="text-body font-bold text-primary">{formattedTotal}</span>
+      <div className="flex flex-col gap-2 border-t border-border-subtle pt-3">
+        {visibleItems.map((item) => (
+          <div key={item.id} className="flex items-start justify-between gap-3">
+            <span className="min-w-0 text-body text-foreground">
+              {item.quantity}× {formatItemName(item)}
+            </span>
+            <span className="shrink-0 text-body text-subtle">{formatRupiah(lineTotal(item))}</span>
+          </div>
+        ))}
+        {hiddenCount > 0 && (
+          <span className="text-center text-body text-foreground">+{hiddenCount} produk lagi</span>
+        )}
+      </div>
+
+      <div className="mt-auto flex items-center justify-between border-t border-border-subtle pt-3">
+        <span className="text-body text-foreground">Total</span>
+        <span className="text-title font-semibold text-foreground">
+          {formatRupiah(order.totalAmount)}
+        </span>
       </div>
     </button>
   )

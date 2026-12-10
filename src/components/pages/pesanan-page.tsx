@@ -1,410 +1,399 @@
-import { useState, useEffect } from "react"
-import { Header } from "@/components/organisms/header"
-import { Sidebar } from "@/components/organisms/sidebar"
+import { useCallback, useEffect, useRef, useState } from "react"
+import { KasirLayout } from "@/components/templates/kasir-layout"
 import { OrderListView } from "@/components/organisms/order-list-view"
 import { OrderDetailPanel } from "@/components/organisms/order-detail-panel"
-import { CustomerModal } from "@/components/molecules/customer-modal"
+import { ConfirmDialog } from "@/components/molecules/confirm-dialog"
+import { OrderInfoModal, type OrderInfoValues } from "@/components/molecules/order-info-modal"
 import { ReceiptModal } from "@/components/molecules/receipt-modal"
 import { PaymentModal, type PaymentResult } from "@/components/molecules/payment-modal"
-import type { OrderData, OrderStatus } from "@/components/molecules/order-card"
+import type { OrderData, OrderLineItem } from "@/components/molecules/order-card"
+import { formatItemName } from "@/components/molecules/order-helpers"
+import { orderToReceiptData } from "@/components/molecules/order-receipt"
 import {
-  getOrdersApi,
+  cancelOrderApi,
   getOrderByIdApi,
-  updateOrderStatusApi,
-  updateOrderPaymentApi,
+  getOrdersApi,
   mapApiOrderToOrderData,
+  mapUiDiningOptionToApi,
   mapUiPaymentMethodToApi,
+  payDraftOrderApi,
+  replaceOrderItemsApi,
+  updateOrderDetailsApi,
+  updateOrderStatusApi,
+  type UpdateOrderDetailsInput,
 } from "@/lib/api"
-import { cn } from "@/lib/utils"
 
-export const INITIAL_ORDERS: OrderData[] = [
-  {
-    id: "ord-1",
-    orderNumber: "#ORD-1001",
-    date: "19 Ags 2026, 17:52",
-    diningOption: "Dine In",
-    customerName: "Budi Santoso",
-    tableNumber: "04",
-    status: "Diproses",
-    totalAmount: 68000,
-    paymentMethod: "Tunai",
-    items: [
-      { id: "i1", name: "Iced Matcha", price: 25000, quantity: 2, note: "Less ice, sedikit gula" },
-      { id: "i2", name: "Roti Bakar Cokelat", price: 18000, quantity: 1 },
-    ],
-  },
-  {
-    id: "ord-2",
-    orderNumber: "#ORD-1002",
-    date: "19 Ags 2026, 18:05",
-    diningOption: "Take Away",
-    customerName: "Siti Rahma",
-    status: "Diproses",
-    totalAmount: 49000,
-    paymentMethod: "QRIS",
-    items: [
-      { id: "i3", name: "Croissant Butter", price: 24000, quantity: 1 },
-      { id: "i4", name: "Iced Matcha", price: 25000, quantity: 1 },
-    ],
-  },
-  {
-    id: "ord-3",
-    orderNumber: "#ORD-1003",
-    date: "19 Ags 2026, 17:30",
-    diningOption: "Dine In",
-    customerName: "Rian Pratama",
-    tableNumber: "02",
-    status: "Selesai",
-    totalAmount: 95000,
-    paymentMethod: "Transfer/Bank",
-    items: [
-      { id: "i5", name: "Matcha Mille Crepes", price: 35000, quantity: 2 },
-      { id: "i6", name: "Iced Matcha", price: 25000, quantity: 1 },
-    ],
-  },
-  {
-    id: "ord-4",
-    orderNumber: "#ORD-1004",
-    date: "19 Ags 2026, 17:15",
-    diningOption: "Take Away",
-    customerName: "Dewi Lestari",
-    status: "Selesai",
-    totalAmount: 32000,
-    paymentMethod: "Tunai",
-    items: [
-      { id: "i7", name: "Cheesecake Slice", price: 32000, quantity: 1 },
-    ],
-  },
-]
+const EMPTY_ORDERS: OrderData[] = []
 
 export type PesananPageProps = {
   initialOrders?: OrderData[]
   skipInitialFetch?: boolean
   onSelectMenu?: (menuId: string) => void
   onOrdersChange?: (orders: OrderData[]) => void
+  /** Buka pesanan Ditahan di Kasir untuk menambah produk. */
+  onContinueOrder?: (order: OrderData) => void
   userName?: string
   userRole?: string
   onLogout?: () => void
   className?: string
 }
 
+function errorMessage(err: unknown, fallback: string) {
+  return err instanceof Error && err.message ? err.message : fallback
+}
+
+/** Item pesanan → payload PUT /order/:id/items. */
+function toItemsPayload(items: OrderLineItem[]) {
+  return items.map((item) => ({
+    product_id: item.productId as string,
+    variant_id: item.variantId,
+    qty: item.quantity,
+    discount_percent: item.discountPercent ?? 0,
+    notes: item.note,
+  }))
+}
+
 export function PesananPage({
-  initialOrders = INITIAL_ORDERS,
+  initialOrders = EMPTY_ORDERS,
   skipInitialFetch = false,
   onSelectMenu,
   onOrdersChange,
+  onContinueOrder,
   userName,
   userRole,
   onLogout,
   className,
 }: PesananPageProps) {
-  const [orders, setOrders] = useState<OrderData[]>(() =>
-    initialOrders.length > 0 ? initialOrders : INITIAL_ORDERS,
+  const [orders, setOrders] = useState<OrderData[]>(initialOrders)
+  // ID terenkripsi berubah di tiap respons → pesanan aktif dicocokkan lewat nomor invoice
+  const [selectedNumber, setSelectedNumber] = useState<string>(
+    () => initialOrders[0]?.orderNumber ?? "",
   )
-  const [selectedOrderId, setSelectedOrderId] = useState<string>(
-    () => (initialOrders.length > 0 ? initialOrders[0].id : INITIAL_ORDERS[0]?.id || ""),
-  )
-  const [selectedOrderDetail, setSelectedOrderDetail] = useState<OrderData | null>(null)
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
-  const [editingOrder, setEditingOrder] = useState<OrderData | null>(null)
-  const [payingDraftOrder, setPayingDraftOrder] = useState<OrderData | null>(null)
-  const [receiptOrder, setReceiptOrder] = useState<PaymentResult | null>(null)
+  const [isLoading, setIsLoading] = useState(!skipInitialFetch)
+  const [isBusy, setIsBusy] = useState(false)
+  const [infoOrder, setInfoOrder] = useState<OrderData | null>(null)
+  const [cancelTarget, setCancelTarget] = useState<OrderData | null>(null)
+  const [payTarget, setPayTarget] = useState<OrderData | null>(null)
+  const [receipt, setReceipt] = useState<PaymentResult | null>(null)
+  const [receiptTitle, setReceiptTitle] = useState<string | undefined>(undefined)
+  const [payError, setPayError] = useState<string | null>(null)
   const [notification, setNotification] = useState<string | null>(null)
 
-  const showNotification = (msg: string) => {
-    setNotification(msg)
-    setTimeout(() => setNotification(null), 3000)
-  }
+  const ordersRef = useRef(orders)
+  ordersRef.current = orders
+  const onOrdersChangeRef = useRef(onOrdersChange)
+  onOrdersChangeRef.current = onOrdersChange
+  const notifTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  // Sinkronisasi jika initialOrders dari parent diperbarui
+  const showNotification = useCallback((msg: string) => {
+    setNotification(msg)
+    if (notifTimer.current) clearTimeout(notifTimer.current)
+    notifTimer.current = setTimeout(() => setNotification(null), 3500)
+  }, [])
+
+  useEffect(() => () => {
+    if (notifTimer.current) clearTimeout(notifTimer.current)
+  }, [])
+
+  const commitOrders = useCallback((next: OrderData[]) => {
+    ordersRef.current = next
+    setOrders(next)
+    onOrdersChangeRef.current?.(next)
+  }, [])
+
+  /** Ganti satu pesanan di daftar (dicocokkan via nomor invoice). */
+  const upsertOrder = useCallback(
+    (fresh: OrderData) => {
+      const prev = ordersRef.current
+      const exists = prev.some((o) => o.orderNumber === fresh.orderNumber)
+      commitOrders(
+        exists
+          ? prev.map((o) => (o.orderNumber === fresh.orderNumber ? fresh : o))
+          : [fresh, ...prev],
+      )
+    },
+    [commitOrders],
+  )
+
+  // Sinkronisasi bila daftar dari parent (App) diperbarui
   useEffect(() => {
-    if (initialOrders && initialOrders.length > 0) {
-      setOrders(initialOrders)
-      setSelectedOrderId((prev) => {
-        const exists = initialOrders.some((o) => o.id === prev)
-        return exists ? prev : initialOrders[0].id
-      })
-    }
+    if (initialOrders.length === 0) return
+    ordersRef.current = initialOrders
+    setOrders(initialOrders)
+    setSelectedNumber((prev) =>
+      initialOrders.some((o) => o.orderNumber === prev) ? prev : initialOrders[0].orderNumber,
+    )
   }, [initialOrders])
 
-  // 1. Membaca daftar pesanan dari server (GET /order)
+  // 1. Daftar pesanan (GET /order)
   useEffect(() => {
     if (skipInitialFetch) return
-
     let isMounted = true
+    setIsLoading(true)
     getOrdersApi()
       .then((apiOrders) => {
-        if (isMounted && apiOrders) {
-          const mappedOrders = apiOrders.map(mapApiOrderToOrderData)
-          setOrders(mappedOrders)
-          onOrdersChange?.(mappedOrders)
-          if (mappedOrders.length > 0) {
-            setSelectedOrderId((prev) => {
-              const exists = mappedOrders.some((o) => o.id === prev)
-              return exists ? prev : mappedOrders[0].id
-            })
-          }
-        }
+        if (!isMounted) return
+        const mapped = (apiOrders ?? []).map(mapApiOrderToOrderData)
+        commitOrders(mapped)
+        setSelectedNumber((prev) =>
+          mapped.some((o) => o.orderNumber === prev) ? prev : (mapped[0]?.orderNumber ?? ""),
+        )
       })
       .catch((err) => {
-        console.error("Gagal memuat daftar pesanan dari server:", err)
+        console.error("Gagal memuat daftar pesanan:", err)
+        if (isMounted) showNotification(errorMessage(err, "Gagal memuat daftar pesanan."))
       })
-
+      .finally(() => {
+        if (isMounted) setIsLoading(false)
+      })
     return () => {
       isMounted = false
     }
-  }, [skipInitialFetch, onOrdersChange])
+  }, [skipInitialFetch, commitOrders, showNotification])
 
-  // 2. Membaca detail lengkap pesanan aktif (GET /order/:id)
+  // 2. Detail lengkap pesanan aktif (GET /order/:id)
   useEffect(() => {
-    if (!selectedOrderId || skipInitialFetch) return
-
+    if (!selectedNumber || skipInitialFetch) return
+    const target = ordersRef.current.find((o) => o.orderNumber === selectedNumber)
+    if (!target) return
     let isMounted = true
-    getOrderByIdApi(selectedOrderId)
+    getOrderByIdApi(target.id)
       .then((apiOrder) => {
-        if (isMounted && apiOrder) {
-          const mapped = mapApiOrderToOrderData(apiOrder)
-          const detail: OrderData = {
-            ...mapped,
-            id: selectedOrderId,
-          }
-          setSelectedOrderDetail(detail)
-          setOrders((prev) =>
-            prev.map((o) => (o.id === selectedOrderId ? detail : o)),
-          )
-        }
+        if (isMounted && apiOrder) upsertOrder(mapApiOrderToOrderData(apiOrder))
       })
-      .catch((err) => {
-        console.error(`Gagal memuat detail pesanan #${selectedOrderId}:`, err)
-      })
-
+      .catch((err) => console.error(`Gagal memuat detail pesanan ${selectedNumber}:`, err))
     return () => {
       isMounted = false
     }
-  }, [selectedOrderId, skipInitialFetch])
+  }, [selectedNumber, skipInitialFetch, upsertOrder])
 
-  const selectedOrder =
-    (selectedOrderDetail &&
-      (selectedOrderDetail.id === selectedOrderId ||
-        selectedOrderDetail.orderNumber ===
-          orders.find((o) => o.id === selectedOrderId)?.orderNumber))
-      ? selectedOrderDetail
-      : orders.find((o) => o.id === selectedOrderId) || null
+  const selectedOrder = orders.find((o) => o.orderNumber === selectedNumber) ?? null
 
-  // 3. Ubah status pesanan memakai PATCH /order/:id/status
-  //    dan pembayaran draft menyusul lewat PATCH status ke paid, lalu PATCH /order/:id/payment
-  const handleUpdateStatus = async (orderId: string, newStatus: OrderStatus) => {
-    const target = orders.find((o) => o.id === orderId) || selectedOrder
+  /** Ambil data terbaru satu pesanan dari server lalu perbarui daftar. */
+  const refreshOrder = async (order: OrderData): Promise<OrderData> => {
+    const fresh = mapApiOrderToOrderData(await getOrderByIdApi(order.id))
+    upsertOrder(fresh)
+    return fresh
+  }
 
+  /** Jalankan aksi async dengan status sibuk + notifikasi error. */
+  const runAction = async <T,>(
+    action: () => Promise<T>,
+    fallbackError: string,
+    onError?: (message: string) => void,
+  ) => {
+    setIsBusy(true)
     try {
-      if (newStatus === "Selesai") {
-        await updateOrderStatusApi(orderId, "completed")
-        setOrders((prev) =>
-          prev.map((o) => (o.id === orderId ? { ...o, status: "Selesai" } : o)),
-        )
-        if (selectedOrderDetail && selectedOrderDetail.id === orderId) {
-          setSelectedOrderDetail({ ...selectedOrderDetail, status: "Selesai" })
-        }
-        showNotification("Status pesanan berhasil diperbarui menjadi Selesai.")
-      } else if (newStatus === "Diproses") {
-        // Alur pembayaran draft menyusul:
-        // Langkah 1: PATCH status ke 'paid'
-        await updateOrderStatusApi(orderId, "paid")
-
-        // Langkah 2: PATCH payment
-        const defaultMethod =
-          target?.paymentMethod && target.paymentMethod !== "-"
-            ? mapUiPaymentMethodToApi(target.paymentMethod) || "cash"
-            : "cash"
-
-        await updateOrderPaymentApi(orderId, {
-          method_payment: defaultMethod,
-          amount_paid: target?.totalAmount || 0,
-          change_amount: 0,
-        })
-
-        // Ambil data terbaru dari GET /order/:id
-        const fresh = await getOrderByIdApi(orderId)
-        const mappedFresh: OrderData = {
-          ...mapApiOrderToOrderData(fresh),
-          id: orderId,
-        }
-
-        setOrders((prev) =>
-          prev.map((o) => (o.id === orderId ? mappedFresh : o)),
-        )
-        setSelectedOrderDetail(mappedFresh)
-        showNotification("Pesanan berhasil diproses dan pembayaran tercatat.")
-      }
+      return await action()
     } catch (err) {
-      console.error("Gagal memperbarui status pesanan:", err)
-      showNotification(
-        err instanceof Error ? err.message : "Gagal memperbarui status pesanan.",
-      )
+      console.error(fallbackError, err)
+      const message = errorMessage(err, fallbackError)
+      showNotification(message)
+      onError?.(message)
+      return undefined
+    } finally {
+      setIsBusy(false)
     }
   }
 
-  // Pembayaran draft pesanan melalui PaymentModal
-  const handleCompleteDraftPayment = async (result: PaymentResult) => {
-    if (!payingDraftOrder) return
+  const handleSaveItems = async (order: OrderData, items: OrderLineItem[]) => {
+    const fresh = await runAction(async () => {
+      await replaceOrderItemsApi(order.id, toItemsPayload(items))
+      return refreshOrder(order)
+    }, "Gagal menyimpan perubahan item pesanan.")
+    if (fresh) showNotification("Perubahan pesanan berhasil disimpan.")
+    return fresh
+  }
 
-    try {
-      // 1. PATCH status ke paid
-      await updateOrderStatusApi(payingDraftOrder.id, "paid")
+  const handlePay = async (order: OrderData, editedItems: OrderLineItem[] | null) => {
+    let target: OrderData | undefined = order
+    if (editedItems) target = await handleSaveItems(order, editedItems)
+    if (target) {
+      setPayError(null)
+      setPayTarget(target)
+    }
+  }
 
-      // 2. PATCH /order/:id/payment
-      await updateOrderPaymentApi(payingDraftOrder.id, {
-        method_payment: mapUiPaymentMethodToApi(result.paymentMethod) || "cash",
-        amount_paid: result.amountPaid,
-        change_amount: result.change,
+  const handlePaymentSuccess = async (result: PaymentResult) => {
+    const order = payTarget
+    if (!order) return
+    const method = mapUiPaymentMethodToApi(result.paymentMethod) ?? "cash"
+    setPayError(null)
+    const fresh = await runAction(async () => {
+      await payDraftOrderApi(order.id, {
+        method_payment: method,
+        // Non-tunai dibayar pas sesuai total server; tunai memakai nominal yang diterima
+        amount_paid: method === "cash" ? result.amountPaid : order.totalAmount,
         bank_name: result.bankName,
       })
-
-      // 3. Ambil data pesanan terbaru via GET /order/:id
-      const fresh = await getOrderByIdApi(payingDraftOrder.id)
-      const mappedFresh: OrderData = {
-        ...mapApiOrderToOrderData(fresh),
-        id: payingDraftOrder.id,
-      }
-
-      setOrders((prev) =>
-        prev.map((o) => (o.id === payingDraftOrder.id ? mappedFresh : o)),
-      )
-      setSelectedOrderDetail(mappedFresh)
-      setPayingDraftOrder(null)
-
-      setReceiptOrder(result)
-      showNotification("Pembayaran pesanan draft berhasil diselesaikan!")
-    } catch (err) {
-      console.error("Gagal menyelesaikan pembayaran draft:", err)
-      showNotification(
-        err instanceof Error
-          ? err.message
-          : "Gagal menyelesaikan pembayaran draft.",
-      )
-    }
+      return refreshOrder(order)
+    }, "Gagal memproses pembayaran pesanan.", setPayError)
+    if (!fresh) return
+    setPayTarget(null)
+    setReceiptTitle(undefined)
+    setReceipt(orderToReceiptData(fresh))
+    showNotification("Pembayaran pesanan berhasil.")
   }
 
-  const handleSaveCustomer = (name: string, table: string) => {
-    if (!editingOrder) return
-    setOrders((prev) =>
-      prev.map((o) =>
-        o.id === editingOrder.id
-          ? { ...o, customerName: name, tableNumber: table || undefined }
-          : o,
-      ),
-    )
-    if (selectedOrderDetail && selectedOrderDetail.id === editingOrder.id) {
-      setSelectedOrderDetail({
-        ...selectedOrderDetail,
-        customerName: name,
-        tableNumber: table || undefined,
-      })
-    }
-    setEditingOrder(null)
-    showNotification("Data pelanggan berhasil diperbarui.")
+  const handleComplete = async (order: OrderData) => {
+    const fresh = await runAction(async () => {
+      await updateOrderStatusApi(order.id, "completed")
+      return refreshOrder(order)
+    }, "Gagal menyelesaikan pesanan.")
+    if (fresh) showNotification("Pesanan ditandai selesai.")
   }
 
-  const handlePrintReceipt = (order: OrderData) => {
-    const subtotal = order.items.reduce((s, i) => s + i.price * i.quantity, 0)
-    const totalDiscount = Math.max(0, subtotal - order.totalAmount)
+  /** Proses pesanan Ditahan tanpa menunggu pembayaran (bayar di akhir). Stok dipotong server. */
+  const handleProcess = async (order: OrderData) => {
+    const fresh = await runAction(async () => {
+      await updateOrderStatusApi(order.id, "processing")
+      return refreshOrder(order)
+    }, "Gagal memproses pesanan.")
+    if (fresh) showNotification(`${order.orderNumber} diproses. Pembayaran bisa dilakukan di akhir.`)
+  }
 
-    const paymentResult: PaymentResult = {
-      transactionId: order.orderNumber,
-      date: order.date,
-      items: order.items,
-      diningOption: order.diningOption,
-      customerName: order.customerName,
-      subtotal,
-      totalDiscount,
-      totalAmount: order.totalAmount,
-      paymentMethod: (order.paymentMethod as "Tunai" | "QRIS" | "Transfer/Bank") || "Tunai",
-      amountPaid: order.totalAmount,
-      change: 0,
+  const handleConfirmCancel = async () => {
+    const order = cancelTarget
+    if (!order) return
+    const fresh = await runAction(async () => {
+      await cancelOrderApi(order.id)
+      return refreshOrder(order)
+    }, "Gagal membatalkan pesanan.")
+    setCancelTarget(null)
+    if (fresh) showNotification("Pesanan berhasil dibatalkan.")
+  }
+
+  const handleSaveInfo = async (values: OrderInfoValues) => {
+    const order = infoOrder
+    if (!order) return
+    // Tipe order (mempengaruhi service charge) hanya bisa diubah selama belum lunas
+    const canChangeType = !order.isPaid
+    const dineIn = values.diningOption === "Dine In"
+    const payload: UpdateOrderDetailsInput = {
+      customer_name: values.customerName,
+      customer_phone: values.customerPhone.trim() || undefined,
+      table_number: dineIn ? values.tableNumber.trim() || undefined : undefined,
+      pax: dineIn && values.pax ? Number(values.pax) : undefined,
+      delivery_platform:
+        values.diningOption === "Delivery" ? values.deliveryPlatform.trim() || undefined : undefined,
+      notes: values.notes.trim() || undefined,
     }
-
-    setReceiptOrder(paymentResult)
+    if (canChangeType && values.diningOption !== order.diningOption) {
+      payload.type_order = mapUiDiningOptionToApi(values.diningOption)
+    }
+    const fresh = await runAction(async () => {
+      await updateOrderDetailsApi(order.id, payload)
+      return refreshOrder(order)
+    }, "Gagal menyimpan data pesanan.")
+    if (!fresh) return
+    setInfoOrder(null)
+    showNotification("Data pesanan berhasil diperbarui.")
   }
 
   return (
-    <div
-      className={cn(
-        "flex h-screen w-screen overflow-hidden bg-surface-alt font-sans text-foreground",
-        className,
-      )}
+    <KasirLayout
+      headerTitle="Pesanan"
+      activeMenu="orders"
+      onSelectMenu={onSelectMenu}
+      userName={userName}
+      userRole={userRole}
+      onLogout={onLogout}
+      className={className}
+      orderPanel={
+        <OrderDetailPanel
+          order={selectedOrder}
+          isBusy={isBusy}
+          onSaveItems={handleSaveItems}
+          onPay={handlePay}
+          onComplete={handleComplete}
+          onProcess={handleProcess}
+          onCancel={(order) => setCancelTarget(order)}
+          onEditInfo={(order) => setInfoOrder(order)}
+          onContinue={onContinueOrder}
+          onPrintReceipt={(order) => {
+            setReceiptTitle(order.isPaid ? "Struk Pesanan" : "Tagihan Sementara")
+            setReceipt(orderToReceiptData(order))
+          }}
+        />
+      }
     >
-      <Sidebar
-        activeId="orders"
-        collapsed={sidebarCollapsed}
-        onSelectMenu={onSelectMenu}
-        onToggleCollapse={() => setSidebarCollapsed((prev) => !prev)}
-        onLogout={onLogout}
+      <OrderListView
+        orders={orders}
+        isLoading={isLoading}
+        selectedOrderNumber={selectedNumber}
+        onSelectOrder={(order) => setSelectedNumber(order.orderNumber)}
       />
 
-      <div className="flex h-full min-w-0 flex-1 flex-col overflow-hidden">
-        <Header
-          title="Pesanan"
-          userName={userName}
-          userRole={userRole}
-          onLogout={onLogout}
-          onToggleSidebar={() => setSidebarCollapsed((prev) => !prev)}
-        />
-
-        <div className="flex h-[calc(100vh-68px)] min-h-0 w-full overflow-hidden">
-          {notification && (
-            <div className="absolute top-20 right-96 z-40 rounded-control bg-foreground px-4 py-2 text-body text-background shadow-lg transition-opacity">
-              {notification}
-            </div>
-          )}
-
-          <main className="flex h-full min-w-0 flex-1 flex-col overflow-hidden">
-            <OrderListView
-              orders={orders}
-              selectedOrderId={selectedOrderId}
-              onSelectOrder={(ord) => {
-                setSelectedOrderId(ord.id)
-                setSelectedOrderDetail(ord)
-              }}
-            />
-          </main>
-
-          <OrderDetailPanel
-            order={selectedOrder}
-            onUpdateStatus={handleUpdateStatus}
-            onEditCustomer={(ord) => setEditingOrder(ord)}
-            onPrintReceipt={handlePrintReceipt}
-          />
+      {notification && (
+        <div
+          role="status"
+          className="fixed bottom-6 left-1/2 z-[60] -translate-x-1/2 rounded-control bg-foreground px-4 py-2 text-body text-background shadow-lg"
+        >
+          {notification}
         </div>
-      </div>
+      )}
 
-      {/* Pop-up Data Pelanggan */}
-      <CustomerModal
-        isOpen={Boolean(editingOrder)}
-        initialName={editingOrder?.customerName || ""}
-        initialTable={editingOrder?.tableNumber || ""}
-        onSave={handleSaveCustomer}
-        onClose={() => setEditingOrder(null)}
+      <OrderInfoModal
+        isOpen={Boolean(infoOrder)}
+        order={infoOrder}
+        canChangeType={Boolean(infoOrder) && !infoOrder?.isPaid}
+        isSaving={isBusy}
+        onSave={handleSaveInfo}
+        onClose={() => setInfoOrder(null)}
       />
 
-      {/* Modal Pembayaran Draft Pesanan */}
-      {payingDraftOrder && (
+      <ConfirmDialog
+        isOpen={Boolean(cancelTarget)}
+        tone="danger"
+        title="Batalkan pesanan?"
+        description={
+          cancelTarget?.status === "Diproses"
+            ? `Pesanan ${cancelTarget.orderNumber} sedang diproses${cancelTarget.isPaid ? " dan sudah dibayar" : ""}. Stok produk akan dikembalikan.`
+            : `Pesanan ${cancelTarget?.orderNumber ?? ""} akan dibatalkan dan tidak dapat diubah lagi.`
+        }
+        confirmLabel="Ya, Batalkan"
+        isLoading={isBusy}
+        onConfirm={handleConfirmCancel}
+        onClose={() => setCancelTarget(null)}
+      />
+
+      {payTarget && (
         <PaymentModal
-          isOpen={Boolean(payingDraftOrder)}
-          items={payingDraftOrder.items}
-          diningOption={payingDraftOrder.diningOption}
-          customerName={payingDraftOrder.customerName}
-          onSuccess={handleCompleteDraftPayment}
-          onClose={() => setPayingDraftOrder(null)}
+          isOpen
+          items={payTarget.items.map((item) => ({
+            id: item.id,
+            name: formatItemName(item),
+            price: item.price,
+            quantity: item.quantity,
+            note: item.note,
+            discountPercent: item.discountPercent,
+          }))}
+          diningOption={payTarget.diningOption}
+          customerName={payTarget.customerName}
+          tableNumber={payTarget.tableNumber}
+          totals={{
+            subtotal: payTarget.subtotal,
+            discountTotal: payTarget.discountTotal,
+            serviceCharge: payTarget.serviceCharge,
+            tax: payTarget.taxAmount,
+            rounding: payTarget.rounding,
+            total: payTarget.totalAmount,
+          }}
+          isSubmitting={isBusy}
+          errorMessage={payError}
+          onSuccess={handlePaymentSuccess}
+          onClose={() => setPayTarget(null)}
         />
       )}
 
-      {/* Modal Preview Struk */}
       <ReceiptModal
-        isOpen={Boolean(receiptOrder)}
-        data={receiptOrder}
-        onNewTransaction={() => setReceiptOrder(null)}
-        onClose={() => setReceiptOrder(null)}
+        isOpen={Boolean(receipt)}
+        data={receipt}
+        title={receiptTitle}
+        newTransactionLabel="Tutup"
+        onNewTransaction={() => setReceipt(null)}
+        onClose={() => setReceipt(null)}
       />
-    </div>
+    </KasirLayout>
   )
 }

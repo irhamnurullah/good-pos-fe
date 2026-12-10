@@ -8,7 +8,8 @@ export type KasirLayoutProps = {
   activeMenu?: string
   onSelectMenu?: (id: string) => void
   children: ReactNode
-  orderPanel: ReactNode
+  /** Panel kanan (keranjang/detail). Opsional untuk halaman tanpa panel. */
+  orderPanel?: ReactNode
   userName?: string
   userRole?: string
   userInitials?: string

@@ -15,4 +15,19 @@ describe("MenuCard", () => {
     fireEvent.click(screen.getByRole("button"))
     expect(handleSelect).toHaveBeenCalledTimes(1)
   })
+
+  it("menampilkan caption varian bila diberikan", () => {
+    render(<MenuCard name="Kopi Susu" price="Rp20.000" caption="2 varian" />)
+    expect(screen.getByText("2 varian")).toBeInTheDocument()
+  })
+
+  it("stok habis: label Habis tampil dan kartu tidak bisa dipilih", () => {
+    const handleSelect = vi.fn()
+    render(<MenuCard name="Iced Matcha" price="Rp25.000" soldOut onSelect={handleSelect} />)
+    expect(screen.getByText("Habis")).toBeInTheDocument()
+    const btn = screen.getByRole("button")
+    expect(btn).toBeDisabled()
+    fireEvent.click(btn)
+    expect(handleSelect).not.toHaveBeenCalled()
+  })
 })

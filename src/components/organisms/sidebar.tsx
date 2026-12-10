@@ -1,9 +1,13 @@
 import { useState } from "react"
 import { Avatar } from "@/components/atoms/avatar"
 import { cn } from "@/lib/utils"
+import { canAccessMenu, type MenuId } from "@/lib/permissions"
+import { useOptionalAuth } from "@/contexts/auth-context"
+import { useTenant } from "@/contexts/tenant-context"
+import { useNavBadges } from "@/contexts/nav-context"
 
 export type SidebarMenuItem = {
-  id: string
+  id: MenuId
   label: string
   iconSrc: string
 }
@@ -16,6 +20,8 @@ const MENU_ITEMS: SidebarMenuItem[] = [
   { id: "inventory", label: "Inventori", iconSrc: "/assets/kasir/icon-inventory.svg" },
   { id: "transactions", label: "Transaksi", iconSrc: "/assets/kasir/icon-receipt.svg" },
   { id: "reports", label: "Laporan", iconSrc: "/assets/kasir/icon-report.svg" },
+  { id: "users", label: "Pengguna", iconSrc: "/assets/kasir/icon-users.svg" },
+  { id: "profile", label: "Profil", iconSrc: "/assets/kasir/icon-store.svg" },
 ]
 
 export type SidebarProps = {
@@ -24,6 +30,10 @@ export type SidebarProps = {
   collapsed?: boolean
   onToggleCollapse?: () => void
   onLogout?: () => void
+  /** Badge jumlah di menu (mis. { orders: 2 } untuk pesanan ditahan). */
+  badges?: Partial<Record<MenuId, number>>
+  /** Override peran; default dari AuthContext. */
+  role?: string
   className?: string
 }
 
@@ -33,9 +43,19 @@ export function Sidebar({
   collapsed = false,
   onToggleCollapse,
   onLogout,
+  badges: badgesProp,
+  role,
   className,
 }: SidebarProps) {
+  const contextBadges = useNavBadges()
+  const badges = badgesProp ?? contextBadges
   const [internalActive, setInternalActive] = useState(activeId)
+  const auth = useOptionalAuth()
+  const { tenant } = useTenant()
+  const effectiveRole = role ?? auth?.user?.role
+  const tenantName = tenant?.name ?? auth?.user?.tenant?.name ?? "Kopi Rembulan"
+  const tenantInitials = tenant?.initials ?? auth?.user?.tenant?.initials ?? "KO"
+  const visibleItems = MENU_ITEMS.filter((item) => canAccessMenu(effectiveRole, item.id))
 
   const handleSelect = (id: string) => {
     setInternalActive(id)
@@ -53,14 +73,16 @@ export function Sidebar({
       <div className="relative flex h-[68px] items-center border-b border-border-subtle p-4">
         <div className="flex items-center gap-3 overflow-hidden">
           <Avatar shape="rounded" size="medium" variant="brand">
-            KO
+            {tenantInitials}
           </Avatar>
           {!collapsed && (
             <div className="flex flex-col overflow-hidden text-left leading-tight">
               <span className="truncate text-body font-semibold text-foreground">
-                Kopi Rembulan
+                {tenantName}
               </span>
-              <span className="truncate text-caption text-subtle">Supervisor</span>
+              <span className="truncate text-caption text-subtle">
+                {effectiveRole ?? "Kasir Utama"}
+              </span>
             </div>
           )}
         </div>
@@ -87,7 +109,7 @@ export function Sidebar({
       </div>
 
       <nav className="flex flex-1 flex-col gap-1 overflow-y-auto p-3">
-        {MENU_ITEMS.map((item) => {
+        {visibleItems.map((item) => {
           const isActive = (onSelectMenu ? activeId : internalActive) === item.id
           return (
             <button
@@ -114,7 +136,15 @@ export function Sidebar({
                 )}
                 aria-hidden
               />
-              {!collapsed && <span className="truncate">{item.label}</span>}
+              {!collapsed && <span className="flex-1 truncate">{item.label}</span>}
+              {!collapsed && (badges?.[item.id] ?? 0) > 0 && (
+                <span
+                  aria-label={`${badges?.[item.id]} ${item.label} menunggu`}
+                  className="flex h-6 min-w-6 items-center justify-center rounded-input bg-primary px-1.5 text-caption font-semibold text-primary-foreground"
+                >
+                  {badges?.[item.id]}
+                </span>
+              )}
             </button>
           )
         })}

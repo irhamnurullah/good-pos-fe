@@ -3,120 +3,71 @@ import { describe, expect, it, vi } from "vitest"
 import type { ProductItem } from "@/components/molecules/product-table-row"
 import { ProductListView } from "./product-list-view"
 
-const dummyProducts: ProductItem[] = [
-  {
-    id: "p1",
-    name: "Iced Matcha",
-    sku: "MTC-001",
-    category: "Minuman",
-    price: 25000,
-    stock: 24,
-    status: "active",
-  },
-  {
-    id: "p2",
-    name: "Roti Bakar Cokelat",
-    sku: "RTB-002",
-    category: "Makanan",
-    price: 18000,
-    stock: 4,
-    status: "active",
-  },
-  {
-    id: "p3",
-    name: "Cheesecake Slice",
-    sku: "CHK-003",
-    category: "Dessert",
-    price: 32000,
-    stock: 12,
-    status: "inactive",
-  },
+const products: ProductItem[] = [
+  { id: "p1", name: "Kopi Susu", sku: "KPI-001", category: "Kopi", price: 22000, stock: 64, status: "active" },
+  { id: "p2", name: "Croissant", sku: "MKN-001", category: "Makanan", price: 24000, stock: 8, status: "active" },
 ]
 
+const handlers = () => ({
+  onAddProduct: vi.fn(),
+  onEditProduct: vi.fn(),
+  onDeleteProduct: vi.fn(),
+})
+
 describe("ProductListView", () => {
-  it("merender tabel produk dan seluruh kolom dengan benar", () => {
-    render(
-      <ProductListView
-        products={dummyProducts}
-        onAddProduct={vi.fn()}
-        onEditProduct={vi.fn()}
-        onDeleteProduct={vi.fn()}
-        onToggleStatus={vi.fn()}
-      />,
-    )
-
-    expect(screen.getByText("Daftar Produk")).toBeInTheDocument()
-    expect(screen.getAllByText("Kategori").length).toBeGreaterThan(0)
-    expect(screen.getByText("Iced Matcha")).toBeInTheDocument()
-    expect(screen.getByText("Roti Bakar Cokelat")).toBeInTheDocument()
-    expect(screen.getByText("Cheesecake Slice")).toBeInTheDocument()
+  it("merender header tabel Figma dan baris produk", () => {
+    render(<ProductListView products={products} {...handlers()} />)
+    for (const col of ["Gambar", "Nama Produk", "Kategori", "Harga", "Variant", "Stok", "Tindakan"]) {
+      expect(screen.getByRole("columnheader", { name: col })).toBeInTheDocument()
+    }
+    expect(screen.getByText("Kopi Susu")).toBeInTheDocument()
+    expect(screen.getByText("Croissant")).toBeInTheDocument()
   })
 
-  it("memicu onAddProduct saat tombol Tambah Produk diklik", () => {
-    const handleAdd = vi.fn()
-    render(
-      <ProductListView
-        products={dummyProducts}
-        onAddProduct={handleAdd}
-        onEditProduct={vi.fn()}
-        onDeleteProduct={vi.fn()}
-        onToggleStatus={vi.fn()}
-      />,
-    )
+  it("mencari berdasarkan nama atau SKU", () => {
+    render(<ProductListView products={products} {...handlers()} />)
+    const search = screen.getByPlaceholderText("Cari nama atau SKU")
+    fireEvent.change(search, { target: { value: "mkn" } })
+    expect(screen.queryByText("Kopi Susu")).not.toBeInTheDocument()
+    expect(screen.getByText("Croissant")).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole("button", { name: "+ Tambah Produk" }))
-    expect(handleAdd).toHaveBeenCalledTimes(1)
+    fireEvent.change(search, { target: { value: "zzz" } })
+    expect(screen.getByText("Produk tidak ditemukan")).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Hapus pencarian" }))
+    expect(screen.getByText("Kopi Susu")).toBeInTheDocument()
   })
 
-  it("memfilter produk berdasarkan pencarian input", () => {
-    render(
-      <ProductListView
-        products={dummyProducts}
-        onAddProduct={vi.fn()}
-        onEditProduct={vi.fn()}
-        onDeleteProduct={vi.fn()}
-        onToggleStatus={vi.fn()}
-      />,
-    )
-
-    const searchInput = screen.getByPlaceholderText("Cari nama produk atau SKU...")
-    fireEvent.change(searchInput, { target: { value: "Matcha" } })
-
-    expect(screen.getByText("Iced Matcha")).toBeInTheDocument()
-    expect(screen.queryByText("Roti Bakar Cokelat")).not.toBeInTheDocument()
+  it("empty state sesuai Figma dengan tombol tambah", () => {
+    const h = handlers()
+    render(<ProductListView products={[]} {...h} />)
+    expect(screen.getByText("Belum ada produk")).toBeInTheDocument()
+    expect(screen.getByText("Buat produk untuk memulai transaksi.")).toBeInTheDocument()
+    const buttons = screen.getAllByRole("button", { name: "Tambah Produk" })
+    expect(buttons).toHaveLength(2)
+    fireEvent.click(buttons[1])
+    expect(h.onAddProduct).toHaveBeenCalled()
   })
 
-  it("memfilter produk berdasarkan chip kategori", () => {
-    render(
-      <ProductListView
-        products={dummyProducts}
-        onAddProduct={vi.fn()}
-        onEditProduct={vi.fn()}
-        onDeleteProduct={vi.fn()}
-        onToggleStatus={vi.fn()}
-      />,
-    )
-
-    fireEvent.click(screen.getByRole("button", { name: "Makanan" }))
-
-    expect(screen.getByText("Roti Bakar Cokelat")).toBeInTheDocument()
-    expect(screen.queryByText("Iced Matcha")).not.toBeInTheDocument()
+  it("state memuat dan error dengan coba lagi", () => {
+    const onRetry = vi.fn()
+    const { rerender } = render(<ProductListView products={[]} isLoading {...handlers()} />)
+    expect(screen.getByText("Memuat produk...")).toBeInTheDocument()
+    rerender(<ProductListView products={[]} error="Server mati" onRetry={onRetry} {...handlers()} />)
+    expect(screen.getByRole("alert")).toHaveTextContent("Server mati")
+    fireEvent.click(screen.getByRole("button", { name: "Coba Lagi" }))
+    expect(onRetry).toHaveBeenCalled()
   })
 
-  it("menampilkan empty state jika produk kosong dan tombol tambah produk", () => {
-    const handleAdd = vi.fn()
-    render(
-      <ProductListView
-        products={[]}
-        onAddProduct={handleAdd}
-        onEditProduct={vi.fn()}
-        onDeleteProduct={vi.fn()}
-        onToggleStatus={vi.fn()}
-      />,
-    )
+  it("meneruskan aksi ubah/hapus dan menyembunyikannya untuk kasir", () => {
+    const h = handlers()
+    const { rerender } = render(<ProductListView products={products} {...h} />)
+    fireEvent.click(screen.getByRole("button", { name: "Ubah Kopi Susu" }))
+    fireEvent.click(screen.getByRole("button", { name: "Hapus Croissant" }))
+    expect(h.onEditProduct).toHaveBeenCalledWith(products[0])
+    expect(h.onDeleteProduct).toHaveBeenCalledWith(products[1])
 
-    expect(screen.getByText("Belum Ada Produk")).toBeInTheDocument()
-    fireEvent.click(screen.getByRole("button", { name: "+ Tambah Produk Sekarang" }))
-    expect(handleAdd).toHaveBeenCalledTimes(1)
+    rerender(<ProductListView products={products} canManage={false} {...h} />)
+    expect(screen.queryByRole("button", { name: "Tambah Produk" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /^Ubah/ })).not.toBeInTheDocument()
   })
 })
